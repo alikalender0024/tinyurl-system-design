@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TinyUrl.Domain\TinyUrl.Domain.csproj" />
     <ProjectReference Include="..\..\src\TinyUrl.Application\TinyUrl.Application.csproj" />
+    <ProjectReference Include="..\..\src\TinyUrl.Infrastructure\TinyUrl.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
