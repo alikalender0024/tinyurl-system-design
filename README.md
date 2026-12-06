@@ -36,6 +36,7 @@ docker compose up -d --build
 
 ## Mimari Karar Kayıtları (ADR)
 
+* [Sistem Tasarımı Mülakat ve Mimari Rehberi (v1–v4)](docs/system-design-guide.md)
 * [ADR-001: Clean Architecture ve Katman Bağımlılık Kuralları](docs/adr/001-clean-architecture-and-dependency-rule.md)
 * [ADR-002: PostgreSQL Sequence + Base62 Kısa Kod Üretimi](docs/adr/002-postgresql-sequence-and-base62-encoding.md)
 * [ADR-003: Yönlendirme Durum Kodu Seçimi — HTTP 302 vs 301](docs/adr/003-http-302-vs-301-redirect-status.md)
