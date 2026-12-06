@@ -21,6 +21,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 * [ADR-000: ADR Şablonu](docs/adr/000-adr-template.md)
 * [ADR-001: Base62 ID Üretimi ve HTTP 302 Yönlendirme](docs/adr/001-base62-id-and-http-302-redirect.md)
 * [ADR-002: Base62 Decode ile Doğrudan Primary Key Erişimi](docs/adr/002-primary-key-lookup-via-base62-decode.md)
+* [ADR-003: PostgreSQL 17 Identity Sequence ve AsNoTracking](docs/adr/003-postgresql-identity-and-asnotracking-reads.md)
 
 ## Yerel Geliştirme Kurulumu
 
