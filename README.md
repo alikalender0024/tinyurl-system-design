@@ -12,7 +12,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 ## Geliştirme Yol Haritası
 
 - [x] **v1 — Temel Mimari:** ASP.NET Core Web API, PostgreSQL, Base62 ID üretimi, HTTP 302 yönlendirme, birim testler.
-- [ ] **v2 — Güvenlik ve Altyapı:** Manuel JWT + Refresh Token, Global Exception Middleware, FluentValidation, Serilog, Decorator/Scrutor ile AOP.
+- [x] **v2 — Güvenlik ve Altyapı:** Manuel JWT + Refresh Token, Global Exception Middleware, FluentValidation, Serilog, Decorator/Scrutor ile AOP.
 - [ ] **v3 — Performans ve Yük Testi:** Redis Cache-Aside, TTL stratejisi, Rate Limiting (Fixed Window & Token Bucket), `k6` benchmark raporları.
 - [ ] **v4 — Asenkron Analitik:** RabbitMQ ile tıklama olaylarını kuyruklama, `BackgroundService` tüketicisi ve tam Docker Compose orkestrasyonu.
 
@@ -23,6 +23,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 * [ADR-002: Base62 Decode ile Doğrudan Primary Key Erişimi](docs/adr/002-primary-key-lookup-via-base62-decode.md)
 * [ADR-003: PostgreSQL 17 Identity Sequence ve AsNoTracking](docs/adr/003-postgresql-identity-and-asnotracking-reads.md)
 * [ADR-004: Özel JWT, PBKDF2 ve Refresh Token Rotasyonu](docs/adr/004-custom-jwt-pbkdf2-and-refresh-token-rotation.md)
+* [ADR-005: Katmanlı AOP, Serilog ve RFC 7807 Hata Yönetimi](docs/adr/005-layered-aop-serilog-and-rfc7807-error-handling.md)
 
 ## Yerel Geliştirme Kurulumu
 
