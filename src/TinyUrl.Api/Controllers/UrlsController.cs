@@ -2,6 +2,8 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using TinyUrl.Api.Extensions;
 using TinyUrl.Application.Abstractions;
 using TinyUrl.Application.DTOs;
 
@@ -13,13 +15,14 @@ public sealed class UrlsController(IUrlShortenerService urlShortenerService) : C
 {
     [HttpPost]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingExtensions.WritePolicy)]
     [ProducesResponseType(typeof(ShortenUrlApiResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Shorten(
         [FromBody] ShortenUrlRequest request,
         CancellationToken cancellationToken)
     {
-        // Token gönderilmişse UserId bağlanır; gönderilmemişse anonim (null) oluşturulur
         Guid? userId = TryGetCurrentUserId();
 
         var result = await urlShortenerService.ShortenAsync(request, userId, cancellationToken);

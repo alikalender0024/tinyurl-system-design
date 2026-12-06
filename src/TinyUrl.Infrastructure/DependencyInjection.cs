@@ -29,6 +29,9 @@ public static class DependencyInjection
         // abortConnect=false: Redis geçici olarak kapalı olsa bile uygulamanın çökmeden başlamasını sağlar
         var redisOptions = ConfigurationOptions.Parse(redisConnectionString);
         redisOptions.AbortOnConnectFail = false;
+        redisOptions.ConnectTimeout = 200; // 200ms içinde bağlanamazsa vazgeç
+        redisOptions.SyncTimeout = 200;
+        redisOptions.AsyncTimeout = 200;   // 5000ms yerine 200ms komut zaman aşımı
 
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
         services.AddSingleton<ICacheService, RedisCacheService>();

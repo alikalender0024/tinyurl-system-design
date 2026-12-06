@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
+using TinyUrl.Api.Extensions;
 using TinyUrl.Api.Filters;
 using TinyUrl.Api.Middleware;
 using TinyUrl.Application;
@@ -24,6 +25,7 @@ try
 
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
+    builder.Services.AddApiRateLimiting(builder.Configuration);
 
     var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>()
         ?? throw new InvalidOperationException("Jwt yapılandırması bulunamadı.");
@@ -54,15 +56,14 @@ try
 
     var app = builder.Build();
 
-    // Middleware sırası kritiktir:
-    // 1. Her isteğe CorrelationId ata
     app.UseMiddleware<CorrelationIdMiddleware>();
-    // 2. Tüm alt katmanlardan fırlayan hataları RFC 7807 ProblemDetails olarak yakala
     app.UseMiddleware<GlobalExceptionMiddleware>();
-    // 3. HTTP istek özetlerini (method, path, status, ms) tek satırda yapısal logla
     app.UseSerilogRequestLogging();
 
+    // UseRateLimiter(), UseAuthentication() sonrasında çalışmalıdır ki kimliği doğrulanmış
+    // kullanıcının 'sub' claim'i partition anahtarı olarak okunabilsin.
     app.UseAuthentication();
+    app.UseRateLimiter();
     app.UseAuthorization();
 
     app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestampUtc = DateTime.UtcNow }));

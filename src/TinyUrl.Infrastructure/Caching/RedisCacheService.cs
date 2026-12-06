@@ -8,8 +8,23 @@ public sealed class RedisCacheService(
     IConnectionMultiplexer connectionMultiplexer,
     ILogger<RedisCacheService> logger) : ICacheService
 {
+    private static readonly TimeSpan CircuitBreakDuration = TimeSpan.FromSeconds(15);
+    private long _circuitOpenUntilTicks;
+
+    private bool IsCircuitOpen => DateTime.UtcNow.Ticks < Interlocked.Read(ref _circuitOpenUntilTicks);
+
+    private void TripCircuit(Exception ex, string operation, string key)
+    {
+        long openUntil = DateTime.UtcNow.Add(CircuitBreakDuration).Ticks;
+        Interlocked.Exchange(ref _circuitOpenUntilTicks, openUntil);
+        logger.LogWarning(ex, "Redis {Operation} hatası — Devre kesici 15 sn açıldı (Fail-Fast). Key: {Key}", operation, key);
+    }
+
     public async Task<string?> GetStringAsync(string key, CancellationToken cancellationToken = default)
     {
+        if (IsCircuitOpen)
+            return null;
+
         try
         {
             var db = connectionMultiplexer.GetDatabase();
@@ -18,13 +33,16 @@ public sealed class RedisCacheService(
         }
         catch (RedisException ex)
         {
-            logger.LogWarning(ex, "Redis okuma hatası (Fail-Open aktif). Key: {Key}", key);
+            TripCircuit(ex, "okuma", key);
             return null;
         }
     }
 
     public async Task SetStringAsync(string key, string value, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
+        if (IsCircuitOpen)
+            return;
+
         try
         {
             var db = connectionMultiplexer.GetDatabase();
@@ -32,12 +50,15 @@ public sealed class RedisCacheService(
         }
         catch (RedisException ex)
         {
-            logger.LogWarning(ex, "Redis yazma hatası (Fail-Open aktif). Key: {Key}", key);
+            TripCircuit(ex, "yazma", key);
         }
     }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
+        if (IsCircuitOpen)
+            return;
+
         try
         {
             var db = connectionMultiplexer.GetDatabase();
@@ -45,7 +66,7 @@ public sealed class RedisCacheService(
         }
         catch (RedisException ex)
         {
-            logger.LogWarning(ex, "Redis silme hatası (Fail-Open aktif). Key: {Key}", key);
+            TripCircuit(ex, "silme", key);
         }
     }
 }
