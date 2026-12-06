@@ -22,6 +22,25 @@ public sealed class UrlShortenerServiceTests
     }
 
     [Fact]
+    public async Task DeleteUserUrlAsync_Should_Forbid_Deleting_Another_Users_Url()
+    {
+        var fakeRepo = new FakeShortUrlRepository(startingId: 1_000_000);
+        var service = new UrlShortenerService(fakeRepo);
+        var ownerId = Guid.CreateVersion7();
+        var attackerId = Guid.CreateVersion7();
+
+        var created = await service.ShortenAsync(
+            new ShortenUrlRequest("https://dotnet.microsoft.com"),
+            ownerId);
+
+        var forbiddenResult = await service.DeleteUserUrlAsync(attackerId, created.ShortCode);
+        var deletedResult = await service.DeleteUserUrlAsync(ownerId, created.ShortCode);
+
+        Assert.Equal(DeleteUrlResult.Forbidden, forbiddenResult);
+        Assert.Equal(DeleteUrlResult.Deleted, deletedResult);
+    }
+
+    [Fact]
     public async Task ResolveOriginalUrlAsync_Should_Return_OriginalUrl_When_Code_Exists()
     {
         var fakeRepo = new FakeShortUrlRepository(startingId: 1_000_000);
@@ -37,7 +56,7 @@ public sealed class UrlShortenerServiceTests
     [Theory]
     [InlineData("favicon.ico")]
     [InlineData("invalid!code")]
-    [InlineData("zzzzzzzzzzzzzzzz")] // 16 karakter -> long taşması
+    [InlineData("zzzzzzzzzzzzzzzz")]
     public async Task ResolveOriginalUrlAsync_Should_ShortCircuit_Without_Database_Call_For_Invalid_Code(string invalidCode)
     {
         var fakeRepo = new FakeShortUrlRepository();
@@ -46,7 +65,7 @@ public sealed class UrlShortenerServiceTests
         var resolvedUrl = await service.ResolveOriginalUrlAsync(invalidCode);
 
         Assert.Null(resolvedUrl);
-        Assert.Equal(0, fakeRepo.GetByIdCallCount); // Veritabanına hiç gidilmediğinin kanıtı
+        Assert.Equal(0, fakeRepo.GetByIdCallCount);
     }
 
     private sealed class FakeShortUrlRepository(long startingId = 1_000_000) : IShortUrlRepository
@@ -65,11 +84,22 @@ public sealed class UrlShortenerServiceTests
             return Task.FromResult(entity);
         }
 
+        public Task<IReadOnlyList<ShortUrl>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<ShortUrl> result = _store.Values
+                .Where(x => x.UserId == userId)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .ToList();
+            return Task.FromResult(result);
+        }
+
         public Task AddAsync(ShortUrl shortUrl, CancellationToken cancellationToken = default)
         {
             _pending.Add(shortUrl);
             return Task.CompletedTask;
         }
+
+        public void Remove(ShortUrl shortUrl) => _store.Remove(shortUrl.Id);
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {

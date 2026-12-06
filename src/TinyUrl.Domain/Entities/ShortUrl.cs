@@ -8,23 +8,27 @@ public sealed class ShortUrl
     public const int MaxUrlLength = 2048;
 
     public long Id { get; private set; }
+    public Guid? UserId { get; private set; }
     public string OriginalUrl { get; private set; } = string.Empty;
     public string ShortCode { get; private set; } = string.Empty;
     public DateTime CreatedAtUtc { get; private set; }
 
-    // EF Core'un veritabanından nesne okurken (materialization) kullanması için parametresiz kurucu
     private ShortUrl() { }
 
-    private ShortUrl(string originalUrl, DateTime createdAtUtc)
+    private ShortUrl(string originalUrl, Guid? userId, DateTime createdAtUtc)
     {
         OriginalUrl = originalUrl;
+        UserId = userId;
         CreatedAtUtc = createdAtUtc;
     }
 
-    public static ShortUrl Create(string originalUrl)
+    public static ShortUrl Create(string originalUrl, Guid? userId = null)
     {
         if (string.IsNullOrWhiteSpace(originalUrl))
             throw new DomainException("Orijinal URL boş olamaz.");
+
+        if (userId.HasValue && userId.Value == Guid.Empty)
+            throw new DomainException("Geçersiz kullanıcı kimliği.");
 
         var trimmedUrl = originalUrl.Trim();
 
@@ -37,7 +41,7 @@ public sealed class ShortUrl
             throw new DomainException("Yalnızca geçerli HTTP veya HTTPS adresleri kısaltılabilir.");
         }
 
-        return new ShortUrl(trimmedUrl, DateTime.UtcNow);
+        return new ShortUrl(trimmedUrl, userId, DateTime.UtcNow);
     }
 
     public void AssignShortCode()

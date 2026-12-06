@@ -9,16 +9,28 @@ public sealed class ShortUrlRepository(AppDbContext dbContext) : IShortUrlReposi
 {
     public async Task<ShortUrl?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
     {
-        // Yönlendirme (GET /{code}) salt-okunur (read-only) bir işlemdir.
-        // AsNoTracking() kullanarak EF Core Change Tracker'ın bellek kopyası (snapshot) almasını engelliyoruz.
         return await dbContext.ShortUrls
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ShortUrl>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.ShortUrls
+            .AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(ShortUrl shortUrl, CancellationToken cancellationToken = default)
     {
         await dbContext.ShortUrls.AddAsync(shortUrl, cancellationToken);
+    }
+
+    public void Remove(ShortUrl shortUrl)
+    {
+        dbContext.ShortUrls.Remove(shortUrl);
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

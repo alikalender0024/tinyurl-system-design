@@ -12,12 +12,13 @@ public sealed class ShortUrlConfiguration : IEntityTypeConfiguration<ShortUrl>
 
         builder.HasKey(x => x.Id);
 
-        // Base62'de en az 4 karakterlik temiz kısa kodlar ("4c92" ve sonrası) üretmek için
-        // PostgreSQL sequence başlangıç değerini 1.000.000 olarak ayarlıyoruz.
         builder.Property(x => x.Id)
             .HasColumnName("id")
             .UseIdentityByDefaultColumn()
             .HasIdentityOptions(startValue: 1_000_000);
+
+        builder.Property(x => x.UserId)
+            .HasColumnName("user_id");
 
         builder.Property(x => x.OriginalUrl)
             .HasColumnName("original_url")
@@ -33,10 +34,18 @@ public sealed class ShortUrlConfiguration : IEntityTypeConfiguration<ShortUrl>
             .HasColumnName("created_at_utc")
             .IsRequired();
 
-        // Okuma yönlendirmesi Id üzerinden yapılsa da veri bütünlüğü ve yönetim sorguları için
-        // short_code kolonunda benzersiz indeks (Unique Index) tutuyoruz.
+        // Kullanıcı hesabını silse bile paylaşılan kısa linklerin kırılmaması için SetNull seçildi
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         builder.HasIndex(x => x.ShortCode)
             .IsUnique()
             .HasDatabaseName("ix_short_urls_short_code");
+
+        // Kullanıcının linklerini tarih sırasıyla çekerken Index-Only / Sorted Scan sağlar
+        builder.HasIndex(x => new { x.UserId, x.CreatedAtUtc })
+            .HasDatabaseName("ix_short_urls_user_id_created_at_utc");
     }
 }

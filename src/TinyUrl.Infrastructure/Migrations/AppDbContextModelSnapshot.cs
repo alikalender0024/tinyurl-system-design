@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206215855_InitialCreate";
+    public override string LastMigrationId => "20261206222916_AddAuthAndUserOwnership";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,62 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("TinyUrl.Domain.Entities.RefreshToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc");
+
+                b.Property<Guid>("FamilyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("family_id");
+
+                b.Property<string>("ReplacedByTokenHash")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("replaced_by_token_hash");
+
+                b.Property<DateTime?>("RevokedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("revoked_at_utc");
+
+                b.Property<string>("RevokedReason")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("revoked_reason");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("token_hash");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FamilyId")
+                    .HasDatabaseName("ix_refresh_tokens_family_id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique()
+                    .HasDatabaseName("ix_refresh_tokens_token_hash");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("refresh_tokens");
+            });
 
         modelBuilder.Entity("TinyUrl.Domain.Entities.ShortUrl", b =>
             {
@@ -53,13 +109,68 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(16)")
                     .HasColumnName("short_code");
 
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ShortCode")
                     .IsUnique()
                     .HasDatabaseName("ix_short_urls_short_code");
 
+                b.HasIndex("UserId", "CreatedAtUtc")
+                    .HasDatabaseName("ix_short_urls_user_id_created_at_utc");
+
                 b.ToTable("short_urls");
+            });
+
+        modelBuilder.Entity("TinyUrl.Domain.Entities.User", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("email");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)")
+                    .HasColumnName("password_hash");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Email")
+                    .IsUnique()
+                    .HasDatabaseName("ix_users_email");
+
+                b.ToTable("users");
+            });
+
+        modelBuilder.Entity("TinyUrl.Domain.Entities.RefreshToken", b =>
+            {
+                b.HasOne("TinyUrl.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TinyUrl.Domain.Entities.ShortUrl", b =>
+            {
+                b.HasOne("TinyUrl.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 #pragma warning restore 612, 618
     }

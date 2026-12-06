@@ -1,31 +1,53 @@
 @baseUrl = http://localhost:5080
 
-### 1. Sağlık Kontrolü (Health Check)
-GET {{baseUrl}}/health
-
-### 2. Yeni Kısa Link Oluştur (201 Created beklenir)
-POST {{baseUrl}}/api/urls
+### 1. Yeni Kullanıcı Kaydı (Register - 201 Created)
+POST {{baseUrl}}/api/auth/register
 Content-Type: application/json
 
 {
-  "originalUrl": "https://github.com/donnemartin/system-design-primer"
+  "email": "architect@tinyurl.dev",
+  "password": "StrongPassword123!"
 }
 
 > {%
-    client.global.set("shortCode", response.body.shortCode);
+    client.global.set("accessToken", response.body.accessToken);
+    client.global.set("refreshToken", response.body.refreshToken);
 %}
 
-### 3. Kısa Linke Git - HTTP 302 Yönlendirmesini Doğrula
-# @no-redirect
-GET {{baseUrl}}/{{shortCode}}
-
-### 4. Güvenlik Testi: Zararlı Protokol Engelleme (400 Bad Request beklenir)
+### 2. Kimlik Doğrulamalı Kısa Link Oluştur
 POST {{baseUrl}}/api/urls
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "originalUrl": "javascript:alert('xss')"
+  "originalUrl": "https://learn.microsoft.com/en-us/dotnet/architecture/"
 }
 
-### 5. Olmayan Kısa Kod Testi (404 Not Found beklenir)
-GET {{baseUrl}}/nonexistent
+> {%
+    client.global.set("myShortCode", response.body.shortCode);
+%}
+
+### 3. Kullanıcının Kendi Linklerini Listele (200 OK)
+GET {{baseUrl}}/api/urls/my
+Authorization: Bearer {{accessToken}}
+
+### 4. Refresh Token Rotasyonu (Eski token iptal olur, yeni çift döner)
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+> {%
+    client.global.set("newAccessToken", response.body.accessToken);
+    client.global.set("newRefreshToken", response.body.refreshToken);
+%}
+
+### 5. Reuse Detection Testi: İptal Edilmiş Eski Token Tekrar Kullanılıyor (401 Unauthorized)
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}

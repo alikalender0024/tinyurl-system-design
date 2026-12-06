@@ -9,16 +9,14 @@ public sealed class UrlShortenerService(IShortUrlRepository repository) : IUrlSh
 {
     public async Task<ShortenUrlResponse> ShortenAsync(
         ShortenUrlRequest request,
+        Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        // 1. Domain doğrulamasından geçir (URL formatı, uzunluk ve http/https protokol kontrolü)
-        var shortUrl = ShortUrl.Create(request.OriginalUrl);
+        var shortUrl = ShortUrl.Create(request.OriginalUrl, userId);
 
-        // 2. Veritabanına ekleyip PostgreSQL Sequence üzerinden benzersiz Id üret
         await repository.AddAsync(shortUrl, cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
 
-        // 3. Üretilen Id'yi Base62 kısa koda dönüştür ve kalıcı hale getir
         shortUrl.AssignShortCode();
         await repository.SaveChangesAsync(cancellationToken);
 
@@ -32,13 +30,43 @@ public sealed class UrlShortenerService(IShortUrlRepository repository) : IUrlSh
         string shortCode,
         CancellationToken cancellationToken = default)
     {
-        // 1. Geçersiz karakter veya taşma varsa veritabanına hiç dokunma
         if (!Base62Encoder.TryDecode(shortCode, out long id))
             return null;
 
-        // 2. Doğrudan Primary Key (bigint) üzerinden kaydı getir
         var shortUrl = await repository.GetByIdAsync(id, cancellationToken);
-
         return shortUrl?.OriginalUrl;
+    }
+
+    public async Task<IReadOnlyList<ShortenUrlResponse>> GetUserUrlsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var urls = await repository.GetByUserIdAsync(userId, cancellationToken);
+
+        return urls
+            .Select(x => new ShortenUrlResponse(x.ShortCode, x.OriginalUrl, x.CreatedAtUtc))
+            .ToList();
+    }
+
+    public async Task<DeleteUrlResult> DeleteUserUrlAsync(
+        Guid userId,
+        string shortCode,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Base62Encoder.TryDecode(shortCode, out long id))
+            return DeleteUrlResult.NotFound;
+
+        var shortUrl = await repository.GetByIdAsync(id, cancellationToken);
+        if (shortUrl is null)
+            return DeleteUrlResult.NotFound;
+
+        // Sahiplik kontrolü (IDOR koruması): Başkasının linkini veya anonim linki silemez
+        if (shortUrl.UserId != userId)
+            return DeleteUrlResult.Forbidden;
+
+        repository.Remove(shortUrl);
+        await repository.SaveChangesAsync(cancellationToken);
+
+        return DeleteUrlResult.Deleted;
     }
 }
