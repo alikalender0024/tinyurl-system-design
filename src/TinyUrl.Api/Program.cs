@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using TinyUrl.Api.Extensions;
@@ -7,6 +8,7 @@ using TinyUrl.Api.Filters;
 using TinyUrl.Api.Middleware;
 using TinyUrl.Application;
 using TinyUrl.Infrastructure;
+using TinyUrl.Infrastructure.Persistence;
 using TinyUrl.Infrastructure.Security;
 
 Log.Logger = new LoggerConfiguration()
@@ -56,12 +58,16 @@ try
 
     var app = builder.Build();
 
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await dbContext.Database.MigrateAsync();
+    }
+
     app.UseMiddleware<CorrelationIdMiddleware>();
     app.UseMiddleware<GlobalExceptionMiddleware>();
     app.UseSerilogRequestLogging();
 
-    // UseRateLimiter(), UseAuthentication() sonrasında çalışmalıdır ki kimliği doğrulanmış
-    // kullanıcının 'sub' claim'i partition anahtarı olarak okunabilsin.
     app.UseAuthentication();
     app.UseRateLimiter();
     app.UseAuthorization();

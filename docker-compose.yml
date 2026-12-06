@@ -48,6 +48,31 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tinyurl-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=tinyurl_db;Username=tinyurl_user;Password=tinyurl_dev_password"
+      ConnectionStrings__Redis: "redis:6379"
+      RabbitMq__HostName: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: "tinyurl_user"
+      RabbitMq__Password: "tinyurl_dev_password"
+      Jwt__SecretKey: "prod-change-this-super-secret-signing-key-minimum-32-bytes!"
+    ports:
+      - "5080:8080"
+
 volumes:
   postgres_data:
   rabbitmq_data:

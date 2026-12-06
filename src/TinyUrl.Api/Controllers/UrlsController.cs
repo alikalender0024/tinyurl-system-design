@@ -11,7 +11,9 @@ namespace TinyUrl.Api.Controllers;
 
 [ApiController]
 [Route("api/urls")]
-public sealed class UrlsController(IUrlShortenerService urlShortenerService) : ControllerBase
+public sealed class UrlsController(
+    IUrlShortenerService urlShortenerService,
+    IUrlAnalyticsService urlAnalyticsService) : ControllerBase
 {
     [HttpPost]
     [AllowAnonymous]
@@ -55,6 +57,27 @@ public sealed class UrlsController(IUrlShortenerService urlShortenerService) : C
             .ToList();
 
         return Ok(response);
+    }
+
+    [HttpGet("{shortCode:minlength(1):maxlength(11)}/analytics")]
+    [Authorize]
+    [ProducesResponseType(typeof(UrlAnalyticsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetUrlAnalytics(
+        [FromRoute] string shortCode,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetRequiredUserId();
+        var result = await urlAnalyticsService.GetAnalyticsAsync(userId, shortCode, cancellationToken);
+
+        return result.Status switch
+        {
+            UrlAnalyticsStatus.Success => Ok(result.Data),
+            UrlAnalyticsStatus.Forbidden => Forbid(),
+            _ => NotFound()
+        };
     }
 
     [HttpDelete("{shortCode:minlength(1):maxlength(11)}")]

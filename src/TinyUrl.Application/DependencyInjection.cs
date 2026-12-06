@@ -12,12 +12,11 @@ public static class DependencyInjection
     {
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
-        // İçten dışa sarmalama zinciri:
-        // CachingDecorator (en dış) -> LoggingDecorator (orta) -> UrlShortenerService (en iç / DB)
         services.AddScoped<IUrlShortenerService, UrlShortenerService>();
         services.Decorate<IUrlShortenerService, LoggingUrlShortenerDecorator>();
         services.Decorate<IUrlShortenerService, CachingUrlShortenerDecorator>();
 
+        services.AddScoped<IUrlAnalyticsService, UrlAnalyticsService>();
         services.AddScoped<IAuthService, AuthService>();
 
         return services;
