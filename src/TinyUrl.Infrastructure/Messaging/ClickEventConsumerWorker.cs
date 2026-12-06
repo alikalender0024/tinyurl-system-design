@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,123 +17,122 @@ public sealed class ClickEventConsumerWorker(
     IOptions<RabbitMqSettings> options,
     ILogger<ClickEventConsumerWorker> logger) : BackgroundService
 {
-    private readonly RabbitMqSettings _settings = options.Value;
-    private IConnection? _connection;
-    private IChannel? _channel;
+    private const int BatchSize = 100;
+    private const ushort PrefetchCount = 200;
+    private const int MaxDbRetries = 3;
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(500);
+
+    private sealed record PendingDelivery(ulong DeliveryTag, ClickEvent Entity);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var factory = new ConnectionFactory
         {
-            HostName = _settings.HostName,
-            Port = _settings.Port,
-            UserName = _settings.UserName,
-            Password = _settings.Password
+            HostName = options.Value.HostName,
+            Port = options.Value.Port,
+            UserName = options.Value.UserName,
+            Password = options.Value.Password
         };
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            try { await ConsumeBatchesAsync(factory, stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "RabbitMQ baglantisi kesildi; 3 sn sonra yeniden denenecek.");
+                await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+            }
+        }
+    }
+
+    private async Task ConsumeBatchesAsync(ConnectionFactory factory, CancellationToken stoppingToken)
+    {
+        await using var connection = await factory.CreateConnectionAsync(stoppingToken);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+        var queueName = options.Value.QueueName;
+
+        await ClickEventQueueTopology.DeclareAsync(channel, queueName, stoppingToken);
+        await channel.BasicQosAsync(0, PrefetchCount, false, stoppingToken);
+
+        var buffer = Channel.CreateBounded<PendingDelivery>(new BoundedChannelOptions(PrefetchCount)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait
+        });
+
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += async (_, ea) =>
+        {
             try
             {
-                _connection = await factory.CreateConnectionAsync(stoppingToken);
-                _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
-
-                await _channel.QueueDeclareAsync(
-                    queue: _settings.QueueName,
-                    durable: true,
-                    exclusive: false,
-                    autoDelete: false,
-                    arguments: null,
-                    cancellationToken: stoppingToken);
-
-                await _channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 100, global: false, cancellationToken: stoppingToken);
-
-                var consumer = new AsyncEventingBasicConsumer(_channel);
-                consumer.ReceivedAsync += async (_, ea) =>
+                var msg = JsonSerializer.Deserialize<ClickEventMessage>(ea.Body.Span);
+                if (msg is null || string.IsNullOrWhiteSpace(msg.ShortCode))
                 {
-                    await ProcessMessageAsync(ea, stoppingToken);
-                };
-
-                await _channel.BasicConsumeAsync(
-                    queue: _settings.QueueName,
-                    autoAck: false,
-                    consumer: consumer,
-                    cancellationToken: stoppingToken);
-
-                logger.LogInformation("ClickEventConsumerWorker RabbitMQ kuyruğunu dinlemeye başladı. Queue: {Queue}", _settings.QueueName);
-
-                await Task.Delay(Timeout.Infinite, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
+                    await channel.BasicNackAsync(ea.DeliveryTag, false, false, stoppingToken);
+                    return;
+                }
+                var entity = ClickEvent.Create(msg.ShortCode, msg.ClickedAtUtc, msg.UserAgent, msg.IpAddress, msg.Referer);
+                await buffer.Writer.WriteAsync(new PendingDelivery(ea.DeliveryTag, entity), stoppingToken);
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "RabbitMQ tüketici bağlantısı kesildi; 5 saniye sonra yeniden denenecek.");
-                await CleanupAsync();
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                logger.LogWarning(ex, "Gecersiz mesaj DLQ kuyruguna yonlendirildi. Tag={Tag}", ea.DeliveryTag);
+                await channel.BasicNackAsync(ea.DeliveryTag, false, false, stoppingToken);
             }
+        };
+
+        await channel.BasicConsumeAsync(queueName, autoAck: false, consumer: consumer, cancellationToken: stoppingToken);
+        await ReadAndFlushLoopAsync(channel, buffer.Reader, stoppingToken);
+    }
+
+    private async Task ReadAndFlushLoopAsync(IChannel channel, ChannelReader<PendingDelivery> reader, CancellationToken stoppingToken)
+    {
+        var batch = new List<PendingDelivery>(BatchSize);
+        while (!stoppingToken.IsCancellationRequested && await reader.WaitToReadAsync(stoppingToken))
+        {
+            batch.Clear();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            timeoutCts.CancelAfter(FlushInterval);
+            try
+            {
+                while (batch.Count < BatchSize)
+                {
+                    if (reader.TryRead(out var item)) { batch.Add(item); continue; }
+                    if (!await reader.WaitToReadAsync(timeoutCts.Token)) break;
+                }
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
+
+            if (batch.Count > 0) await FlushBatchAsync(channel, batch, stoppingToken);
         }
     }
 
-    private async Task ProcessMessageAsync(BasicDeliverEventArgs ea, CancellationToken cancellationToken)
+    private async Task FlushBatchAsync(IChannel channel, List<PendingDelivery> batch, CancellationToken stoppingToken)
     {
-        if (_channel is null)
-            return;
-
-        try
+        ulong maxTag = batch.Max(x => x.DeliveryTag);
+        for (int attempt = 1; attempt <= MaxDbRetries; attempt++)
         {
-            var message = JsonSerializer.Deserialize<ClickEventMessage>(ea.Body.Span);
-            if (message is null)
+            try
             {
-                await _channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: cancellationToken);
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var repo = scope.ServiceProvider.GetRequiredService<IClickEventRepository>();
+                await repo.AddRangeAsync(batch.Select(x => x.Entity), stoppingToken);
+                await channel.BasicAckAsync(maxTag, multiple: true, cancellationToken: stoppingToken);
+                logger.LogInformation("Toplu tiklama kaydi tamamlandi. Adet={Count}, MaxTag={MaxTag}", batch.Count, maxTag);
                 return;
             }
-
-            using var scope = scopeFactory.CreateScope();
-            var repository = scope.ServiceProvider.GetRequiredService<IClickEventRepository>();
-
-            var clickEvent = ClickEvent.Create(
-                message.ShortCode,
-                message.ClickedAtUtc,
-                message.UserAgent,
-                message.IpAddress,
-                message.Referer);
-
-            await repository.AddAsync(clickEvent, cancellationToken);
-            await _channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: cancellationToken);
+            catch (Exception ex) when (attempt < MaxDbRetries && !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Toplu yazim basarisiz (Deneme {Attempt}/{Max}).", attempt, MaxDbRetries);
+                await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Tum denemeler basarisiz; {Count} mesaj DLQ kuyruguna gonderiliyor.", batch.Count);
+                await channel.BasicNackAsync(maxTag, multiple: true, requeue: false, cancellationToken: stoppingToken);
+            }
         }
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "Bozuk ClickEvent JSON yükü reddedildi (requeue=false).");
-            await _channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "ClickEvent veritabanına kaydedilemedi; mesaj kuyruğa geri bırakılıyor.");
-            await _channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: cancellationToken);
-        }
-    }
-
-    private async Task CleanupAsync()
-    {
-        if (_channel is not null)
-        {
-            await _channel.DisposeAsync();
-            _channel = null;
-        }
-
-        if (_connection is not null)
-        {
-            await _connection.DisposeAsync();
-            _connection = null;
-        }
-    }
-
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await base.StopAsync(cancellationToken);
-        await CleanupAsync();
     }
 }

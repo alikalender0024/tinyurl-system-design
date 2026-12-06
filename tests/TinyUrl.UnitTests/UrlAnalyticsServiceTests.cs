@@ -80,6 +80,9 @@ public sealed class UrlAnalyticsServiceTests
         public Task AddAsync(ClickEvent clickEvent, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
 
+        public Task AddRangeAsync(IEnumerable<ClickEvent> clickEvents, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
         public Task<ClickAnalyticsMetrics> GetMetricsAsync(
             string shortCode,
             DateTime last24HoursSinceUtc,

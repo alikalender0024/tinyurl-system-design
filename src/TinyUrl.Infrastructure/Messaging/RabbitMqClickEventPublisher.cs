@@ -70,13 +70,7 @@ public sealed class RabbitMqClickEventPublisher(
         _connection = await factory.CreateConnectionAsync(cancellationToken);
         _channel = await _connection.CreateChannelAsync(cancellationToken: cancellationToken);
 
-        await _channel.QueueDeclareAsync(
-            queue: _settings.QueueName,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: cancellationToken);
+        await ClickEventQueueTopology.DeclareAsync(_channel, _settings.QueueName, cancellationToken);
 
         return _channel;
     }

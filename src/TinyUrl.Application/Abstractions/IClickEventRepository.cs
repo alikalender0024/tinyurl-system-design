@@ -6,6 +6,7 @@ namespace TinyUrl.Application.Abstractions;
 public interface IClickEventRepository
 {
     Task AddAsync(ClickEvent clickEvent, CancellationToken cancellationToken = default);
+    Task AddRangeAsync(IEnumerable<ClickEvent> clickEvents, CancellationToken cancellationToken = default);
 
     Task<ClickAnalyticsMetrics> GetMetricsAsync(
         string shortCode,

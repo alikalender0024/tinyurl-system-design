@@ -14,6 +14,12 @@ public sealed class ClickEventRepository(AppDbContext dbContext) : IClickEventRe
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task AddRangeAsync(IEnumerable<ClickEvent> clickEvents, CancellationToken cancellationToken = default)
+    {
+        dbContext.ClickEvents.AddRange(clickEvents);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<ClickAnalyticsMetrics> GetMetricsAsync(
         string shortCode,
         DateTime last24HoursSinceUtc,
