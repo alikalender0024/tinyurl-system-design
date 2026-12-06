@@ -1,0 +1,42 @@
+using System.Reflection;
+using TinyUrl.Domain.Entities;
+using TinyUrl.Domain.Exceptions;
+
+namespace TinyUrl.UnitTests;
+
+public sealed class ShortUrlTests
+{
+    [Theory]
+    [InlineData("https://github.com/donnemartin/system-design-primer")]
+    [InlineData("http://example.com/test?q=1")]
+    public void Create_Should_Succeed_With_Valid_Http_Or_Https_Url(string validUrl)
+    {
+        var shortUrl = ShortUrl.Create(validUrl);
+
+        Assert.Equal(validUrl, shortUrl.OriginalUrl);
+        Assert.Equal(string.Empty, shortUrl.ShortCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not-a-valid-url")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("ftp://files.example.com/archive.zip")]
+    public void Create_Should_Throw_DomainException_For_Invalid_Or_Unsafe_Urls(string invalidUrl)
+    {
+        Assert.Throws<DomainException>(() => ShortUrl.Create(invalidUrl));
+    }
+
+    [Fact]
+    public void AssignShortCode_Should_Generate_Base62_Code_When_Id_Is_Set()
+    {
+        var shortUrl = ShortUrl.Create("https://dotnet.microsoft.com");
+        typeof(ShortUrl).GetProperty(nameof(ShortUrl.Id))!
+            .SetValue(shortUrl, 1_000_000L);
+
+        shortUrl.AssignShortCode();
+
+        Assert.Equal("4c92", shortUrl.ShortCode);
+    }
+}
