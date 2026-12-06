@@ -1,0 +1,35 @@
+# TinyURL — Scalable URL Shortener (System Design Series #1)
+
+Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stratejilerini, hız sınırlandırmayı ve asenkron olay işlemeyi uygulamalı olarak göstermek amacıyla **Clean Architecture (Modular Monolith)** yaklaşımıyla geliştirilmiş açık kaynaklı URL kısaltma servisi.
+
+## Mimari Katmanlar
+
+* **`TinyUrl.Domain`**: Çekirdek varlıklar (`ShortUrl`), değer nesneleri ve saf algoritmalar (`Base62Encoder`). Sıfır dış bağımlılık.
+* **`TinyUrl.Application`**: Kullanım senaryoları (Use Cases), soyutlamalar (`IShortUrlRepository`), DTO'lar ve doğrulama kuralları.
+* **`TinyUrl.Infrastructure`**: PostgreSQL (EF Core), Redis (Cache-Aside), RabbitMQ ve dış servis implementasyonları.
+* **`TinyUrl.Api`**: REST uçları, Middleware hattı (Global Exception, Rate Limiting), JWT kimlik doğrulama ve `.http` test koleksiyonları.
+
+## Geliştirme Yol Haritası
+
+- [ ] **v1 — Temel Mimari:** ASP.NET Core Web API, PostgreSQL, Base62 ID üretimi, HTTP 302 yönlendirme, birim testler.
+- [ ] **v2 — Güvenlik ve Altyapı:** Manuel JWT + Refresh Token, Global Exception Middleware, FluentValidation, Serilog, Decorator/Scrutor ile AOP.
+- [ ] **v3 — Performans ve Yük Testi:** Redis Cache-Aside, TTL stratejisi, Rate Limiting (Fixed Window & Token Bucket), `k6` benchmark raporları.
+- [ ] **v4 — Asenkron Analitik:** RabbitMQ ile tıklama olaylarını kuyruklama, `BackgroundService` tüketicisi ve tam Docker Compose orkestrasyonu.
+
+## Mimari Karar Kayıtları (ADR)
+
+* [ADR-000: ADR Şablonu](docs/adr/000-adr-template.md)
+
+## Yerel Geliştirme Kurulumu
+
+### Gereksinimler
+* .NET SDK 8.0+
+* Docker & Docker Compose
+
+### Çalıştırma
+
+
+bash
+dotnet restore
+dotnet build
+dotnet test

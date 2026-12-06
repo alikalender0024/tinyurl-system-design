@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TinyUrl.Api/TinyUrl.Api.csproj" />
+    <Project Path="src/TinyUrl.Application/TinyUrl.Application.csproj" />
+    <Project Path="src/TinyUrl.Domain/TinyUrl.Domain.csproj" />
+    <Project Path="src/TinyUrl.Infrastructure/TinyUrl.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TinyUrl.UnitTests/TinyUrl.UnitTests.csproj" />
+  </Folder>
+</Solution>
