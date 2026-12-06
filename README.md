@@ -26,6 +26,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 * [ADR-005: Katmanlı AOP, Serilog ve RFC 7807 Hata Yönetimi](docs/adr/005-layered-aop-serilog-and-rfc7807-error-handling.md)
 * [ADR-006: Redis Cache-Aside, Negative Caching ve TTL Jitter](docs/adr/006-redis-cache-aside-negative-caching-and-jitter.md)
 * [ADR-007: Bölümlendirilmiş Rate Limiting ve Circuit Breaker Dayanıklılığı](docs/adr/007-partitioned-rate-limiting-and-circuit-breaker-resilience.md)
+* [ADR-008: RabbitMQ Üzerinden Asenkron Tıklama Analitiği](docs/adr/008-asynchronous-click-analytics-via-rabbitmq.md)
 
 ## Yerel Geliştirme Kurulumu
 

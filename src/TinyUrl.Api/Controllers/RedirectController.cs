@@ -2,12 +2,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TinyUrl.Api.Extensions;
 using TinyUrl.Application.Abstractions;
+using TinyUrl.Application.Abstractions.Messaging;
+using TinyUrl.Application.DTOs;
 
 namespace TinyUrl.Api.Controllers;
 
 [ApiController]
 [EnableRateLimiting(RateLimitingExtensions.RedirectPolicy)]
-public sealed class RedirectController(IUrlShortenerService urlShortenerService) : ControllerBase
+public sealed class RedirectController(
+    IUrlShortenerService urlShortenerService,
+    IClickEventPublisher clickEventPublisher) : ControllerBase
 {
     [HttpGet("/{shortCode:minlength(1):maxlength(11)}")]
     [ProducesResponseType(StatusCodes.Status302Found)]
@@ -21,6 +25,15 @@ public sealed class RedirectController(IUrlShortenerService urlShortenerService)
 
         if (originalUrl is null)
             return NotFound();
+
+        var clickEvent = new ClickEventMessage(
+            ShortCode: shortCode,
+            ClickedAtUtc: DateTime.UtcNow,
+            UserAgent: Request.Headers.UserAgent.ToString(),
+            IpAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
+            Referer: Request.Headers.Referer.ToString());
+
+        await clickEventPublisher.PublishAsync(clickEvent, cancellationToken);
 
         return Redirect(originalUrl);
     }
