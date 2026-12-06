@@ -1,11 +1,31 @@
-@TinyUrl.Api_HostAddress = http://localhost:5270
+@baseUrl = http://localhost:5080
 
-GET {{TinyUrl.Api_HostAddress}}/openapi/v1.json
-Accept: application/json
+### 1. Sağlık Kontrolü (Health Check)
+GET {{baseUrl}}/health
 
-###
+### 2. Yeni Kısa Link Oluştur (201 Created beklenir)
+POST {{baseUrl}}/api/urls
+Content-Type: application/json
 
-GET {{TinyUrl.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+{
+  "originalUrl": "https://github.com/donnemartin/system-design-primer"
+}
 
-###
+> {%
+    client.global.set("shortCode", response.body.shortCode);
+%}
+
+### 3. Kısa Linke Git - HTTP 302 Yönlendirmesini Doğrula
+# @no-redirect
+GET {{baseUrl}}/{{shortCode}}
+
+### 4. Güvenlik Testi: Zararlı Protokol Engelleme (400 Bad Request beklenir)
+POST {{baseUrl}}/api/urls
+Content-Type: application/json
+
+{
+  "originalUrl": "javascript:alert('xss')"
+}
+
+### 5. Olmayan Kısa Kod Testi (404 Not Found beklenir)
+GET {{baseUrl}}/nonexistent

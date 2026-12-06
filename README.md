@@ -11,7 +11,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 
 ## Geliştirme Yol Haritası
 
-- [ ] **v1 — Temel Mimari:** ASP.NET Core Web API, PostgreSQL, Base62 ID üretimi, HTTP 302 yönlendirme, birim testler.
+- [x] **v1 — Temel Mimari:** ASP.NET Core Web API, PostgreSQL, Base62 ID üretimi, HTTP 302 yönlendirme, birim testler.
 - [ ] **v2 — Güvenlik ve Altyapı:** Manuel JWT + Refresh Token, Global Exception Middleware, FluentValidation, Serilog, Decorator/Scrutor ile AOP.
 - [ ] **v3 — Performans ve Yük Testi:** Redis Cache-Aside, TTL stratejisi, Rate Limiting (Fixed Window & Token Bucket), `k6` benchmark raporları.
 - [ ] **v4 — Asenkron Analitik:** RabbitMQ ile tıklama olaylarını kuyruklama, `BackgroundService` tüketicisi ve tam Docker Compose orkestrasyonu.
