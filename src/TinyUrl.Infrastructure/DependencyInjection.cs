@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using StackExchange.Redis;
 using TinyUrl.Application.Abstractions;
+using TinyUrl.Application.Abstractions.Caching;
 using TinyUrl.Application.Abstractions.Security;
+using TinyUrl.Infrastructure.Caching;
 using TinyUrl.Infrastructure.Persistence;
 using TinyUrl.Infrastructure.Repositories;
 using TinyUrl.Infrastructure.Security;
@@ -18,8 +21,17 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
                                ?? throw new InvalidOperationException("Connection string 'DefaultConnection' bulunamadı.");
 
+        var redisConnectionString = configuration.GetConnectionString("Redis") ?? "localhost:6379";
+
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString));
+
+        // abortConnect=false: Redis geçici olarak kapalı olsa bile uygulamanın çökmeden başlamasını sağlar
+        var redisOptions = ConfigurationOptions.Parse(redisConnectionString);
+        redisOptions.AbortOnConnectFail = false;
+
+        services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
+        services.AddSingleton<ICacheService, RedisCacheService>();
 
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
 

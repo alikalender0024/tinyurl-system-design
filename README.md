@@ -24,6 +24,7 @@ Okuma ağırlıklı (read-heavy) dağıtık sistem prensiplerini, önbellek stra
 * [ADR-003: PostgreSQL 17 Identity Sequence ve AsNoTracking](docs/adr/003-postgresql-identity-and-asnotracking-reads.md)
 * [ADR-004: Özel JWT, PBKDF2 ve Refresh Token Rotasyonu](docs/adr/004-custom-jwt-pbkdf2-and-refresh-token-rotation.md)
 * [ADR-005: Katmanlı AOP, Serilog ve RFC 7807 Hata Yönetimi](docs/adr/005-layered-aop-serilog-and-rfc7807-error-handling.md)
+* [ADR-006: Redis Cache-Aside, Negative Caching ve TTL Jitter](docs/adr/006-redis-cache-aside-negative-caching-and-jitter.md)
 
 ## Yerel Geliştirme Kurulumu
 

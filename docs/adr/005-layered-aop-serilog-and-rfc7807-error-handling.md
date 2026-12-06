@@ -15,8 +15,8 @@ Sistem büyüdükçe giriş doğrulama, yapısal loglama, performans ölçümü 
 ## Karar (Decision)
 * İstek korelasyonu ve merkezi hata yönetimi (`RFC 7807 ProblemDetails`) ASP.NET Core Middleware katmanında uygulanacaktır.
 * Giriş doğrulama kuralları `FluentValidation` ile tanımlanıp global `IAsyncActionFilter` üzerinden çalıştırılacaktır.
-* Servis düzeyindeki gözlemlenebilirlik (observability) ve ileride eklenecek önbellekleme (v3) `Scrutor` ile Decorator Pattern kullanılarak uygulanacaktır.
+* Servis düzeyindeki gözlemlenebilirlik (observability) ve önbellekleme (v3) `Scrutor` ile Decorator Pattern kullanılarak uygulanacaktır.
 
 ## Sonuçlar ve Ödünleşimler (Consequences & Trade-offs)
-* **Kazançlar:** Sıfır reflection maliyeti, her istekte uçtan uca `CorrelationId` izlenebilirliği ve v3 önbellek katmanına hazır sarmalanabilir mimari.
+* **Kazançlar:** Sıfır reflection maliyeti, her istekte uçtan uca `CorrelationId` izlenebilirliği ve sarmalanabilir mimari.
 * **Maliyetler:** DI kayıt sırasının (içten dışa decorator zinciri) dikkatle yönetilmesi gerekir.
