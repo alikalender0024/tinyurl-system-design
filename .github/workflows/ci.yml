@@ -1,0 +1,87 @@
+name: CI/CD - Build, Test, Security & Container Verify
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-and-sca:
+    name: Build, Unit Tests & NuGet Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore src/TinyUrl.Api/TinyUrl.Api.csproj
+
+      - name: NuGet vulnerability audit
+        run: dotnet list src/TinyUrl.Api/TinyUrl.Api.csproj package --vulnerable --include-transitive
+
+      - name: Build solution (Release)
+        run: dotnet build -c Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test tests/TinyUrl.UnitTests/TinyUrl.UnitTests.csproj -c Release --verbosity normal
+
+  container-verify-and-scan:
+    name: Container Build, Trivy Scan & E2E Smoke Test
+    needs: build-test-and-sca
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: tinyurl-api:ci
+
+      - name: Run Trivy vulnerability scanner on image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: 'tinyurl-api:ci'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+
+      - name: Start full stack & run E2E smoke test
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:5080/health > /dev/null; then
+              echo "API healthy!"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:5080/health
+          CODE=$(curl -sf -X POST http://localhost:5080/api/urls \
+            -H "Content-Type: application/json" \
+            -d '{"originalUrl":"https://dotnet.microsoft.com"}' \
+            | grep -oE '"shortCode":"[^"]+"' | cut -d'"' -f4)
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:5080/$CODE")
+          echo "Redirect HTTP status: $STATUS"
+          test "$STATUS" = "302"
+
+      - name: Teardown stack
+        if: always()
+        run: docker compose down -v

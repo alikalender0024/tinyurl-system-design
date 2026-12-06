@@ -1,5 +1,7 @@
 # TinyUrl System Design — Ölçeklenebilir URL Kısaltma & Analitik Platformu
 
+[![CI/CD Pipeline](https://github.com/alikalender0024/tinyurl-system-design/actions/workflows/ci.yml/badge.svg)](https://github.com/alikalender0024/tinyurl-system-design/actions/workflows/ci.yml)
+
 **.NET 11**, **Clean Architecture**, **PostgreSQL 17**, **Redis 7**, **RabbitMQ 4** ve **Docker Compose** kullanılarak sistem tasarımı prensipleriyle geliştirilmiş, yüksek erişilebilirlikli URL kısaltma ve asenkron tıklama analitiği servisi.
 
 ## Mimari Akış
