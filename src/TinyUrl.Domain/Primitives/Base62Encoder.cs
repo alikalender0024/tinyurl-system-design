@@ -14,7 +14,6 @@ public static class Base62Encoder
         if (id == 0)
             return Alphabet[0].ToString();
 
-        // Heap üzerinde Stack<char> tahsis etmek (allocation) yerine stack bellekte 11 karakterlik alan ayırıyoruz
         Span<char> buffer = stackalloc char[MaxBase62Length];
         int index = MaxBase62Length;
 
@@ -27,23 +26,35 @@ public static class Base62Encoder
         return new string(buffer[index..]);
     }
 
-    public static long Decode(ReadOnlySpan<char> code)
+    public static bool TryDecode(ReadOnlySpan<char> code, out long id)
     {
-        if (code.IsEmpty)
-            throw new ArgumentException("Kısa kod boş olamaz.", nameof(code));
+        id = 0;
 
-        long id = 0;
+        if (code.IsEmpty || code.Length > MaxBase62Length)
+            return false;
+
+        long result = 0;
         foreach (char c in code)
         {
             int charValue = Alphabet.IndexOf(c);
             if (charValue == -1)
-                throw new ArgumentException($"Geçersiz Base62 karakteri: '{c}'", nameof(code));
+                return false;
 
-            checked
-            {
-                id = (id * Base) + charValue;
-            }
+            // Taşma (Overflow) kontrolü: (result * 62) + charValue > long.MaxValue ise false dön
+            if (result > (long.MaxValue - charValue) / Base)
+                return false;
+
+            result = (result * Base) + charValue;
         }
+
+        id = result;
+        return true;
+    }
+
+    public static long Decode(ReadOnlySpan<char> code)
+    {
+        if (!TryDecode(code, out long id))
+            throw new ArgumentException("Geçersiz veya taşma sınırını aşan Base62 kodu.", nameof(code));
 
         return id;
     }
