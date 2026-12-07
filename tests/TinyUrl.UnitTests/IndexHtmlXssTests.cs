@@ -5,9 +5,12 @@ namespace TinyUrl.UnitTests;
 
 public sealed class IndexHtmlXssTests
 {
-    [Fact]
-    public async Task RefreshStats_Should_Render_Referer_And_UserAgent_Safely_Without_InnerHtml_Xss()
+    [NodeRequiredFact]
+    public async Task RefreshStats_Should_Render_Payloads_As_Text_Without_Executable_Dom_Elements()
     {
+        string nodePath = NodeExecutableResolver.Resolve()
+            ?? throw new InvalidOperationException("CI ortamında Node.js bulunamadı; DOM XSS testi çalıştırılamadı.");
+
         string repoRoot = FindRepoRoot();
         string indexHtmlPath = Path.Combine(repoRoot, "src", "TinyUrl.Api", "wwwroot", "index.html");
         string html = await File.ReadAllTextAsync(indexHtmlPath);
@@ -16,19 +19,44 @@ public sealed class IndexHtmlXssTests
         Assert.True(scriptMatch.Success, "index.html içinde <script> bloğu bulunamadı.");
         string scriptSource = scriptMatch.Groups[1].Value;
 
-        string nodePath = ResolveNodeExecutable();
-        string runnerScript = $$"""
+        string runnerScript = """
             const vm = require('vm');
             const fs = require('fs');
 
             const scriptSource = fs.readFileSync(process.argv[2], 'utf8');
 
+            // innerHTML atandığında HTML etiketlerini gerçek DOM düğümlerine çeviren davranışsal mock
+            function parseHtmlFragment(markup) {
+              const nodes = [];
+              const tokenRegex = /<\/?([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
+              const stack = [{ children: nodes }];
+              let match;
+              while ((match = tokenRegex.exec(markup)) !== null) {
+                if (match[3]) {
+                  stack[stack.length - 1].children.push({ nodeType: 3, tagName: '#TEXT', textContent: match[3] });
+                } else {
+                  const full = match[0];
+                  const tag = match[1].toUpperCase();
+                  const isClosing = full.startsWith('</');
+                  const isSelfClosing = full.endsWith('/>') || tag === 'IMG' || tag === 'BR' || tag === 'INPUT';
+                  if (isClosing) {
+                    if (stack.length > 1) stack.pop();
+                  } else {
+                    const node = createElement(tag.toLowerCase());
+                    stack[stack.length - 1].children.push(node);
+                    if (!isSelfClosing) stack.push(node);
+                  }
+                }
+              }
+              return nodes;
+            }
+
             function createElement(tag) {
-              const el = {
+              return {
+                nodeType: 1,
                 tagName: tag.toUpperCase(),
                 children: [],
                 _text: '',
-                innerHtmlCalls: [],
                 style: {},
                 get textContent() {
                   return this._text + this.children.map(c => c.textContent).join('');
@@ -38,7 +66,8 @@ public sealed class IndexHtmlXssTests
                   this.children = [];
                 },
                 set innerHTML(v) {
-                  this.innerHtmlCalls.push(String(v));
+                  this._text = '';
+                  this.children = parseHtmlFragment(String(v ?? ''));
                 },
                 replaceChildren(...nodes) {
                   this._text = '';
@@ -52,7 +81,12 @@ public sealed class IndexHtmlXssTests
                   return node;
                 }
               };
-              return el;
+            }
+
+            function collectTagNames(node, acc = []) {
+              if (node.nodeType === 1) acc.push(node.tagName);
+              for (const child of node.children || []) collectTagNames(child, acc);
+              return acc;
             }
 
             const elements = new Map();
@@ -67,7 +101,7 @@ public sealed class IndexHtmlXssTests
               document: {
                 getElementById: getEl,
                 createElement,
-                createTextNode: (text) => ({ nodeType: 3, textContent: String(text ?? '') })
+                createTextNode: (text) => ({ nodeType: 3, tagName: '#TEXT', textContent: String(text ?? '') })
               },
               fetch: async (url) => {
                 if (url === '/health') return { ok: true, json: async () => ({}) };
@@ -95,9 +129,10 @@ public sealed class IndexHtmlXssTests
             sandbox.globalThis = sandbox;
             sandbox.__trigger().then(() => {
               const breakdown = getEl('breakdown');
+              const descendantTags = breakdown.children.flatMap(c => collectTagNames(c));
               console.log(JSON.stringify({
-                innerHtmlCallCount: breakdown.innerHtmlCalls.length,
-                childCount: breakdown.children.length,
+                topLevelTags: breakdown.children.map(c => c.tagName),
+                descendantTags,
                 textContent: breakdown.textContent
               }));
             }).catch((err) => {
@@ -130,12 +165,17 @@ public sealed class IndexHtmlXssTests
             Assert.True(process.ExitCode == 0, $"Node çalıştırma hatası: {stderr}");
 
             using var doc = System.Text.Json.JsonDocument.Parse(stdout);
-            int innerHtmlCallCount = doc.RootElement.GetProperty("innerHtmlCallCount").GetInt32();
-            int childCount = doc.RootElement.GetProperty("childCount").GetInt32();
+            var topLevelTags = doc.RootElement.GetProperty("topLevelTags")
+                .EnumerateArray().Select(x => x.GetString()!).ToArray();
+            var descendantTags = doc.RootElement.GetProperty("descendantTags")
+                .EnumerateArray().Select(x => x.GetString()!).ToArray();
             string textContent = doc.RootElement.GetProperty("textContent").GetString() ?? string.Empty;
 
-            Assert.Equal(0, innerHtmlCallCount);
-            Assert.Equal(2, childCount);
+            // Davranışsal doğrulama: DOM'da yalnızca güvenli <li> ve <b> düğümleri oluşmalı; <img>/<script> oluşturulmamalı
+            Assert.Equal(["LI", "LI"], topLevelTags);
+            Assert.All(descendantTags, tag => Assert.True(tag is "LI" or "B", $"Beklenmeyen DOM elementi: <{tag}>"));
+            Assert.DoesNotContain("IMG", descendantTags);
+            Assert.DoesNotContain("SCRIPT", descendantTags);
             Assert.Contains("<img src=x onerror=alert(1)>", textContent);
             Assert.Contains("<script>alert(1)</script>", textContent);
         }
@@ -155,19 +195,45 @@ public sealed class IndexHtmlXssTests
         return dir?.FullName ?? throw new DirectoryNotFoundException("TinyUrl.slnx bulunamadı.");
     }
 
-    private static string ResolveNodeExecutable()
+    private sealed class NodeRequiredFactAttribute : FactAttribute
     {
-        var nvmRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nvm", "versions", "node");
-        if (Directory.Exists(nvmRoot))
+        public NodeRequiredFactAttribute()
         {
-            var candidate = Directory.GetDirectories(nvmRoot)
-                .OrderByDescending(d => d)
-                .Select(d => Path.Combine(d, "bin", "node"))
-                .FirstOrDefault(File.Exists);
-            if (candidate is not null)
-                return candidate;
+            if (NodeExecutableResolver.Resolve() is null && !IsCiEnvironment())
+            {
+                Skip = "Node.js yerel ortamda bulunamadığı için test atlandı (CI=true iken zorunludur).";
+            }
         }
 
-        return "node";
+        private static bool IsCiEnvironment()
+            => string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static class NodeExecutableResolver
+    {
+        public static string? Resolve()
+        {
+            var nvmRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nvm", "versions", "node");
+            if (Directory.Exists(nvmRoot))
+            {
+                var nvmNode = Directory.GetDirectories(nvmRoot)
+                    .OrderByDescending(d => d)
+                    .Select(d => Path.Combine(d, "bin", "node"))
+                    .FirstOrDefault(File.Exists);
+                if (nvmNode is not null)
+                    return nvmNode;
+            }
+
+            string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            string exeName = OperatingSystem.IsWindows() ? "node.exe" : "node";
+            foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string candidate = Path.Combine(dir, exeName);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+
+            return null;
+        }
     }
 }
