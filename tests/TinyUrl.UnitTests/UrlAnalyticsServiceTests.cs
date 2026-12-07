@@ -60,6 +60,9 @@ public sealed class UrlAnalyticsServiceTests
 
     private sealed class FakeShortUrlRepository(ShortUrl entity) : IShortUrlRepository
     {
+        public Task<long> GetNextIdAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(entity.Id + 1);
+
         public Task<ShortUrl?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
             => Task.FromResult<ShortUrl?>(entity.Id == id ? entity : null);
 

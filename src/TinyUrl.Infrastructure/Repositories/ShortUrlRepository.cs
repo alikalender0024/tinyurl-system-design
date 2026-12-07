@@ -1,4 +1,6 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using TinyUrl.Application.Abstractions;
 using TinyUrl.Domain.Entities;
 using TinyUrl.Infrastructure.Persistence;
@@ -7,6 +9,29 @@ namespace TinyUrl.Infrastructure.Repositories;
 
 public sealed class ShortUrlRepository(AppDbContext dbContext) : IShortUrlRepository
 {
+    public async Task<long> GetNextIdAsync(CancellationToken cancellationToken = default)
+    {
+        var connection = dbContext.Database.GetDbConnection();
+        bool shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+            await connection.OpenAsync(cancellationToken);
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = dbContext.Database.CurrentTransaction?.GetDbTransaction();
+            command.CommandText = "SELECT nextval(pg_get_serial_sequence('short_urls', 'id'))";
+
+            object? result = await command.ExecuteScalarAsync(cancellationToken);
+            return Convert.ToInt64(result);
+        }
+        finally
+        {
+            if (shouldClose)
+                await connection.CloseAsync();
+        }
+    }
+
     public async Task<ShortUrl?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
     {
         return await dbContext.ShortUrls

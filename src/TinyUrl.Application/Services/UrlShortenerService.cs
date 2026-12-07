@@ -12,12 +12,10 @@ public sealed class UrlShortenerService(IShortUrlRepository repository) : IUrlSh
         Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        var shortUrl = ShortUrl.Create(request.OriginalUrl, userId);
+        long id = await repository.GetNextIdAsync(cancellationToken);
+        var shortUrl = ShortUrl.CreateWithId(id, request.OriginalUrl, userId);
 
         await repository.AddAsync(shortUrl, cancellationToken);
-        await repository.SaveChangesAsync(cancellationToken);
-
-        shortUrl.AssignShortCode();
         await repository.SaveChangesAsync(cancellationToken);
 
         return new ShortenUrlResponse(

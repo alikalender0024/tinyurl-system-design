@@ -6,6 +6,7 @@
     <Project Path="src/TinyUrl.Infrastructure/TinyUrl.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/TinyUrl.IntegrationTests/TinyUrl.IntegrationTests.csproj" />
     <Project Path="tests/TinyUrl.UnitTests/TinyUrl.UnitTests.csproj" />
   </Folder>
 </Solution>
