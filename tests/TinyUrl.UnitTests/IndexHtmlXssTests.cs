@@ -1,151 +1,103 @@
 using System.Diagnostics;
-using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace TinyUrl.UnitTests;
 
 public sealed class IndexHtmlXssTests
 {
+    private static readonly string[] AllowedTags = ["LI", "DIV", "SPAN"];
+
     [NodeRequiredFact]
-    public async Task RefreshStats_Should_Render_Payloads_As_Text_Without_Executable_Dom_Elements()
+    public async Task AnalyticsPanel_Should_Render_Payloads_As_Text_Without_Executable_Dom_Elements()
     {
         string nodePath = NodeExecutableResolver.Resolve()
             ?? throw new InvalidOperationException("CI ortamında Node.js bulunamadı; DOM XSS testi çalıştırılamadı.");
 
         string repoRoot = FindRepoRoot();
-        string indexHtmlPath = Path.Combine(repoRoot, "src", "TinyUrl.Api", "wwwroot", "index.html");
-        string html = await File.ReadAllTextAsync(indexHtmlPath);
+        string appJsPath = Path.Combine(repoRoot, "src", "TinyUrl.Api", "wwwroot", "app.js");
+        Assert.True(File.Exists(appJsPath), $"app.js bulunamadı: {appJsPath}");
 
-        var scriptMatch = Regex.Match(html, @"<script>([\s\S]*?)</script>", RegexOptions.IgnoreCase);
-        Assert.True(scriptMatch.Success, "index.html içinde <script> bloğu bulunamadı.");
-        string scriptSource = scriptMatch.Groups[1].Value;
-
+        // Çalıştırıcı: app.js'i sahte bir DOM içinde yükler, kayıtlı oturumla bir linke "tıklar",
+        // böylece uygulama kendi polling akışıyla analitik verisini çekip DOM'a yazar.
         string runnerScript = """
-            const vm = require('vm');
-            const fs = require('fs');
+const vm = require('vm');
+const fs = require('fs');
+const scriptSource = fs.readFileSync(process.argv[2], 'utf8');
+const flags = { innerHtmlAssigned: false };
 
-            const scriptSource = fs.readFileSync(process.argv[2], 'utf8');
+class MockElement {
+  constructor(tag) {
+    this.nodeType = 1; this.tagName = String(tag).toUpperCase();
+    this.children = []; this._text = ''; this.style = {}; this.dataset = {};
+    this.attrs = {}; this.listeners = {}; this.hidden = false;
+  }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this._text = String(v ?? ''); this.children = []; }
+  set innerHTML(v) { flags.innerHtmlAssigned = true; }
+  replaceChildren(...nodes) { this._text = ''; this.children = [...nodes]; }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); return node; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(type, fn) { this.listeners[type] = fn; }
+  closest(sel) { return sel === '[data-copy]' ? null : this; }
+  focus() {}
+}
 
-            // innerHTML atandığında HTML etiketlerini gerçek DOM düğümlerine çeviren davranışsal mock
-            function parseHtmlFragment(markup) {
-              const nodes = [];
-              const tokenRegex = /<\/?([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
-              const stack = [{ children: nodes }];
-              let match;
-              while ((match = tokenRegex.exec(markup)) !== null) {
-                if (match[3]) {
-                  stack[stack.length - 1].children.push({ nodeType: 3, tagName: '#TEXT', textContent: match[3] });
-                } else {
-                  const full = match[0];
-                  const tag = match[1].toUpperCase();
-                  const isClosing = full.startsWith('</');
-                  const isSelfClosing = full.endsWith('/>') || tag === 'IMG' || tag === 'BR' || tag === 'INPUT';
-                  if (isClosing) {
-                    if (stack.length > 1) stack.pop();
-                  } else {
-                    const node = createElement(tag.toLowerCase());
-                    stack[stack.length - 1].children.push(node);
-                    if (!isSelfClosing) stack.push(node);
-                  }
-                }
-              }
-              return nodes;
-            }
+const elements = new Map();
+const getEl = (id) => { if (!elements.has(id)) elements.set(id, new MockElement('div')); return elements.get(id); };
+const createTextNode = (t) => ({ nodeType: 3, tagName: '#TEXT', textContent: String(t ?? '') });
+const collectTags = (n, acc = []) => { if (n.nodeType === 1) acc.push(n.tagName); (n.children || []).forEach(c => collectTags(c, acc)); return acc; };
 
-            function createElement(tag) {
-              return {
-                nodeType: 1,
-                tagName: tag.toUpperCase(),
-                children: [],
-                _text: '',
-                style: {},
-                get textContent() {
-                  return this._text + this.children.map(c => c.textContent).join('');
-                },
-                set textContent(v) {
-                  this._text = String(v ?? '');
-                  this.children = [];
-                },
-                set innerHTML(v) {
-                  this._text = '';
-                  this.children = parseHtmlFragment(String(v ?? ''));
-                },
-                replaceChildren(...nodes) {
-                  this._text = '';
-                  this.children = [...nodes];
-                },
-                append(...nodes) {
-                  this.children.push(...nodes);
-                },
-                appendChild(node) {
-                  this.children.push(node);
-                  return node;
-                }
-              };
-            }
+const store = {
+  tinyurl_token: 'fake-jwt-token',
+  tinyurl_email: 'test@example.com',
+  tinyurl_links: JSON.stringify([{ code: '4c92', url: 'https://example.com', createdAt: 1 }])
+};
 
-            function collectTagNames(node, acc = []) {
-              if (node.nodeType === 1) acc.push(node.tagName);
-              for (const child of node.children || []) collectTagNames(child, acc);
-              return acc;
-            }
+const sandbox = {
+  window: { location: { origin: 'http://localhost:5080' }, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1 },
+  document: { hidden: false, getElementById: getEl, createElement: (t) => new MockElement(t), createTextNode, addEventListener: () => {} },
+  sessionStorage: { getItem: (k) => store[k] ?? null, setItem: () => {}, removeItem: () => {} },
+  navigator: { clipboard: { writeText: async () => {} } },
+  Element: MockElement,
+  fetch: async (url) => {
+    const body = String(url).includes('/analytics')
+      ? { totalClicks: 2, last24HoursClicks: 2, lastClickedAtUtc: null,
+          topReferers: [{ name: '<img src=x onerror=alert(1)>', count: 1 }],
+          topUserAgents: [{ name: '<script>alert(1)</script>', count: 1 }] }
+      : {};
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
+  },
+  console
+};
 
-            const elements = new Map();
-            const getEl = (id) => {
-              if (!elements.has(id)) elements.set(id, createElement('div'));
-              return elements.get(id);
-            };
+vm.createContext(sandbox);
+vm.runInContext(scriptSource, sandbox);
 
-            const sandbox = {
-              window: { location: { origin: 'http://localhost:5080' } },
-              localStorage: { getItem: () => 'fake-jwt-token', setItem: () => {} },
-              document: {
-                getElementById: getEl,
-                createElement,
-                createTextNode: (text) => ({ nodeType: 3, tagName: '#TEXT', textContent: String(text ?? '') })
-              },
-              fetch: async (url) => {
-                if (url === '/health') return { ok: true, json: async () => ({}) };
-                return {
-                  ok: true,
-                  json: async () => ({
-                    totalClicks: 2,
-                    last24HoursClicks: 2,
-                    lastClickedAtUtc: null,
-                    topReferers: [{ name: '<img src=x onerror=alert(1)>', count: 1 }],
-                    topUserAgents: [{ name: '<script>alert(1)</script>', count: 1 }]
-                  })
-                };
-              },
-              setInterval: () => 0,
-              clearInterval: () => {},
-              alert: () => {},
-              navigator: { clipboard: { writeText: async () => {} } },
-              Date,
-              console
-            };
+(async () => {
+  const target = new MockElement('button');
+  target.dataset.code = '4c92';
+  const handler = getEl('linkList').listeners.click;
+  if (!handler) throw new Error('linkList click handler bulunamadı');
+  await handler({ target });
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 5));
 
-            vm.createContext(sandbox);
-            vm.runInContext(scriptSource + '\n;globalThis.__trigger = async () => { activeCode = "4c92"; await refreshStats(); };', sandbox);
-            sandbox.globalThis = sandbox;
-            sandbox.__trigger().then(() => {
-              const breakdown = getEl('breakdown');
-              const descendantTags = breakdown.children.flatMap(c => collectTagNames(c));
-              console.log(JSON.stringify({
-                topLevelTags: breakdown.children.map(c => c.tagName),
-                descendantTags,
-                textContent: breakdown.textContent
-              }));
-            }).catch((err) => {
-              console.error(err);
-              process.exit(1);
-            });
-            """;
+  const ref = getEl('refererList'), agent = getEl('agentList');
+  console.log(JSON.stringify({
+    innerHtmlAssigned: flags.innerHtmlAssigned,
+    refererTags: ref.children.flatMap(c => collectTags(c)),
+    agentTags: agent.children.flatMap(c => collectTags(c)),
+    refererText: ref.textContent,
+    agentText: agent.textContent,
+    totalClicks: getEl('totalClicks').textContent
+  }));
+})().catch(e => { console.error(e); process.exit(1); });
 
-        string tempScriptFile = Path.Combine(Path.GetTempPath(), $"index_xss_check_{Guid.NewGuid():N}.js");
-        string tempRunnerFile = Path.Combine(Path.GetTempPath(), $"index_xss_runner_{Guid.NewGuid():N}.js");
+""";
+
+        string tempRunnerFile = Path.Combine(Path.GetTempPath(), $"app_xss_runner_{Guid.NewGuid():N}.js");
         try
         {
-            await File.WriteAllTextAsync(tempScriptFile, scriptSource);
             await File.WriteAllTextAsync(tempRunnerFile, runnerScript);
 
             var psi = new ProcessStartInfo(nodePath)
@@ -155,7 +107,7 @@ public sealed class IndexHtmlXssTests
                 UseShellExecute = false
             };
             psi.ArgumentList.Add(tempRunnerFile);
-            psi.ArgumentList.Add(tempScriptFile);
+            psi.ArgumentList.Add(appJsPath);
 
             using var process = Process.Start(psi)!;
             string stdout = await process.StandardOutput.ReadToEndAsync();
@@ -164,24 +116,30 @@ public sealed class IndexHtmlXssTests
 
             Assert.True(process.ExitCode == 0, $"Node çalıştırma hatası: {stderr}");
 
-            using var doc = System.Text.Json.JsonDocument.Parse(stdout);
-            var topLevelTags = doc.RootElement.GetProperty("topLevelTags")
-                .EnumerateArray().Select(x => x.GetString()!).ToArray();
-            var descendantTags = doc.RootElement.GetProperty("descendantTags")
-                .EnumerateArray().Select(x => x.GetString()!).ToArray();
-            string textContent = doc.RootElement.GetProperty("textContent").GetString() ?? string.Empty;
+            using var doc = JsonDocument.Parse(stdout);
+            var root = doc.RootElement;
 
-            // Davranışsal doğrulama: DOM'da yalnızca güvenli <li> ve <b> düğümleri oluşmalı; <img>/<script> oluşturulmamalı
-            Assert.Equal(["LI", "LI"], topLevelTags);
-            Assert.All(descendantTags, tag => Assert.True(tag is "LI" or "B", $"Beklenmeyen DOM elementi: <{tag}>"));
-            Assert.DoesNotContain("IMG", descendantTags);
-            Assert.DoesNotContain("SCRIPT", descendantTags);
-            Assert.Contains("<img src=x onerror=alert(1)>", textContent);
-            Assert.Contains("<script>alert(1)</script>", textContent);
+            string[] refererTags = root.GetProperty("refererTags").EnumerateArray().Select(x => x.GetString()!).ToArray();
+            string[] agentTags = root.GetProperty("agentTags").EnumerateArray().Select(x => x.GetString()!).ToArray();
+            string refererText = root.GetProperty("refererText").GetString() ?? string.Empty;
+            string agentText = root.GetProperty("agentText").GetString() ?? string.Empty;
+
+            // Akışın gerçekten çalıştığını doğrula (aksi halde test yanlışlıkla geçebilir).
+            Assert.Equal("2", root.GetProperty("totalClicks").GetString());
+
+            // Güvenlik davranışı: innerHTML kullanılmamalı, yalnızca güvenli elementler oluşmalı.
+            Assert.False(root.GetProperty("innerHtmlAssigned").GetBoolean(), "app.js innerHTML atamış.");
+            Assert.All(refererTags.Concat(agentTags),
+                tag => Assert.True(AllowedTags.Contains(tag), $"Beklenmeyen DOM elementi: <{tag}>"));
+            Assert.DoesNotContain("IMG", refererTags.Concat(agentTags));
+            Assert.DoesNotContain("SCRIPT", refererTags.Concat(agentTags));
+
+            // Payload'lar çalıştırılmak yerine düz metin olarak görünmeli.
+            Assert.Contains("<img src=x onerror=alert(1)>", refererText);
+            Assert.Contains("<script>alert(1)</script>", agentText);
         }
         finally
         {
-            if (File.Exists(tempScriptFile)) File.Delete(tempScriptFile);
             if (File.Exists(tempRunnerFile)) File.Delete(tempRunnerFile);
         }
     }
