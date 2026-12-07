@@ -34,18 +34,15 @@ public sealed class UnicodeUrlRedirectIntegrationTests : IAsyncLifetime
     {
         await _postgres.StartAsync();
 
+        Environment.SetEnvironmentVariable(
+            "ConnectionStrings__DefaultConnection", _postgres.GetConnectionString());
+        Environment.SetEnvironmentVariable(
+            "ConnectionStrings__Redis", "127.0.0.1:6399");
+
         _factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) =>
-                {
-                    config.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["ConnectionStrings:DefaultConnection"] = _postgres.GetConnectionString(),
-                        ["ConnectionStrings:Redis"] = "127.0.0.1:6399"
-                    });
-                });
 
                 builder.ConfigureServices(services =>
                 {
@@ -76,6 +73,9 @@ public sealed class UnicodeUrlRedirectIntegrationTests : IAsyncLifetime
         _client.Dispose();
         await _factory.DisposeAsync();
         await _postgres.DisposeAsync();
+
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", null);
+        Environment.SetEnvironmentVariable("ConnectionStrings__Redis", null);
     }
 
     [Fact]
