@@ -48,4 +48,19 @@ public sealed class ShortUrlTests
         Assert.Equal(1_000_000L, shortUrl.Id);
         Assert.Equal("4c92", shortUrl.ShortCode);
     }
+
+    [Fact]
+    public void CreateWithId_Should_Normalize_Unicode_Host_And_Path_To_Ascii_AbsoluteUri()
+    {
+        var shortUrl = ShortUrl.CreateWithId(1_000_000L, "https://örnek.com/yol?q=türkçe&emoji=🚀");
+
+        Assert.Equal("https://xn--rnek-4qa.com/yol?q=t%C3%BCrk%C3%A7e&emoji=%F0%9F%9A%80", shortUrl.OriginalUrl);
+    }
+
+    [Fact]
+    public void Create_Should_Throw_When_Normalized_PercentEncoded_Url_Exceeds_MaxLength()
+    {
+        string nearLimitUnicode = "https://example.com/" + new string('ü', 1000);
+        Assert.Throws<DomainException>(() => ShortUrl.Create(nearLimitUnicode));
+    }
 }
