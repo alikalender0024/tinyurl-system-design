@@ -23,3 +23,34 @@ Alternatif 2 seçilmiştir:
   * `Uri.AbsoluteUri` kök path'siz URL'leri kanonik forma (`https://example.com` -> `https://example.com/`) çevirir.
   * Yüzde kodlama (percent-encoding) karakter sayısını artırabileceği için çok uzun Unicode URL'ler normalize edildiğinde `2048` karakter sınırına takılabilir.
   * Önceden veritabanına yazılmış bozuk/non-ASCII kayıtlar için isteğe bağlı bir tek seferlik veri temizliği (backfill migration veya on-read normalizasyon) ayrıca değerlendirilmelidir.
+
+## Ek Not: Eski Bozuk Kayıtlar İçin 422 Kararı
+
+Normalizasyon öncesinde veritabanına girmiş ASCII olmayan URL kayıtları redirect sırasında
+Kestrel'in `Location` başlığı doğrulamasında HTTP 500'e yol açıyordu. Bu kayıtlar için
+redirect yolu artık kontrollü bir yanıt döner ve uyarı seviyesinde log yazar.
+
+- **Seçilen:** HTTP 422. Kısa kod mevcut (404 değil) ancak hedef URL işlenemez durumda.
+  Bu ayrım, izleme ve alarmlarda "kod yok" ile "bozuk kayıt" durumlarını ayırmaya yarar.
+- **Alternatifler:**
+  - 404 Not Found: istemci açısından en doğal davranış, ancak bozuk kayıtları gerçek
+    "bulunamadı" trafiğinden ayırt edilemez hale getirir.
+  - 410 Gone: kaynak kalıcı olarak kullanılamaz anlamına gelir, bozuk kayıt için fazla iddialı.
+  - 500: gerçek bir sunucu hatası alarmı üretir, ancak veri sorunu için gürültü yaratır.
+- **Trade-off:** 422 normalde istek gövdesi doğrulamasında kullanılır, `GET` redirect için
+  standart dışı sayılabilir. Kabul edilen sebep: operasyonel ayrım değeri.
+- **Kalıcı çözüm:** Mevcut bozuk kayıtlar için veri düzeltme migration'ı ayrıca değerlendirilecek.
+
+## Ek Not: Test İzolasyonu
+
+`Program.cs` yapılandırmayı (`AddInfrastructure`, JWT ayarları) `WebApplication.CreateBuilder`
+sonrasında hemen okuduğu için `WebApplicationFactory.ConfigureAppConfiguration` ile eklenen
+in-memory ayarlar geç kalıyor ve entegrasyon testleri docker-compose'taki geliştirme veritabanına
+bağlanıyordu (testlerin ürettiği kayıtlar kalıcı hale geliyor, ikinci koşuda `PK_short_urls`
+çakışması oluşuyordu).
+
+- **Karar:** Test başlangıcında `ConnectionStrings__DefaultConnection` ve
+  `ConnectionStrings__Redis` ortam değişkenleri ayarlanır, test sonunda temizlenir.
+- **Sınırlama:** Ortam değişkenleri süreç genelindedir. `WebApplicationFactory` kullanan ikinci
+  bir test sınıfı eklendiğinde xUnit paralel çalıştırması çakışma yaratabilir; o durumda
+  testler tek bir `[Collection]` altında toplanmalı veya paylaşılan bir fixture kullanılmalıdır.
