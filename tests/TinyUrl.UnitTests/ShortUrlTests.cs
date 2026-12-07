@@ -39,4 +39,13 @@ public sealed class ShortUrlTests
 
         Assert.Equal("4c92", shortUrl.ShortCode);
     }
+
+    [Fact]
+    public void CreateWithId_Should_Set_Id_And_ShortCode_Immediately()
+    {
+        var shortUrl = ShortUrl.CreateWithId(1_000_000L, "https://dotnet.microsoft.com");
+
+        Assert.Equal(1_000_000L, shortUrl.Id);
+        Assert.Equal("4c92", shortUrl.ShortCode);
+    }
 }

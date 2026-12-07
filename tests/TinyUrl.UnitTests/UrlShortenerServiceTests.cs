@@ -18,7 +18,7 @@ public sealed class UrlShortenerServiceTests
 
         Assert.Equal("4c92", response.ShortCode);
         Assert.Equal("https://github.com/donnemartin/system-design-primer", response.OriginalUrl);
-        Assert.Equal(2, fakeRepo.SaveChangesCallCount);
+        Assert.Equal(1, fakeRepo.SaveChangesCallCount);
     }
 
     [Fact]
@@ -77,6 +77,9 @@ public sealed class UrlShortenerServiceTests
         public int SaveChangesCallCount { get; private set; }
         public int GetByIdCallCount { get; private set; }
 
+        public Task<long> GetNextIdAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_nextId++);
+
         public Task<ShortUrl?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
         {
             GetByIdCallCount++;
@@ -106,13 +109,15 @@ public sealed class UrlShortenerServiceTests
             SaveChangesCallCount++;
             foreach (var entity in _pending)
             {
-                if (entity.Id == 0)
+                long id = entity.Id;
+                if (id == 0)
                 {
-                    long assignedId = _nextId++;
+                    id = _nextId++;
                     typeof(ShortUrl).GetProperty(nameof(ShortUrl.Id))!
-                        .SetValue(entity, assignedId);
-                    _store[assignedId] = entity;
+                        .SetValue(entity, id);
                 }
+
+                _store[id] = entity;
             }
             _pending.Clear();
             return Task.CompletedTask;

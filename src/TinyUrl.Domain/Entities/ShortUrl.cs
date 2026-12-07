@@ -22,7 +22,31 @@ public sealed class ShortUrl
         CreatedAtUtc = createdAtUtc;
     }
 
+    private ShortUrl(long id, string originalUrl, string shortCode, Guid? userId, DateTime createdAtUtc)
+    {
+        Id = id;
+        OriginalUrl = originalUrl;
+        ShortCode = shortCode;
+        UserId = userId;
+        CreatedAtUtc = createdAtUtc;
+    }
+
     public static ShortUrl Create(string originalUrl, Guid? userId = null)
+    {
+        string trimmedUrl = ValidateInput(originalUrl, userId);
+        return new ShortUrl(trimmedUrl, userId, DateTime.UtcNow);
+    }
+
+    public static ShortUrl CreateWithId(long id, string originalUrl, Guid? userId = null)
+    {
+        if (id <= 0)
+            throw new DomainException("Kısa kod üretilmeden önce geçerli bir veritabanı ID'si atanmalıdır.");
+
+        string trimmedUrl = ValidateInput(originalUrl, userId);
+        return new ShortUrl(id, trimmedUrl, Base62Encoder.Encode(id), userId, DateTime.UtcNow);
+    }
+
+    private static string ValidateInput(string originalUrl, Guid? userId)
     {
         if (string.IsNullOrWhiteSpace(originalUrl))
             throw new DomainException("Orijinal URL boş olamaz.");
@@ -41,7 +65,7 @@ public sealed class ShortUrl
             throw new DomainException("Yalnızca geçerli HTTP veya HTTPS adresleri kısaltılabilir.");
         }
 
-        return new ShortUrl(trimmedUrl, userId, DateTime.UtcNow);
+        return trimmedUrl;
     }
 
     public void AssignShortCode()
