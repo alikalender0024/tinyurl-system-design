@@ -3,166 +3,114 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TinyUrl — .NET 11 URL Kısaltıcı & Canlı Analitik</title>
-  <style>
-    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 36px 16px; }
-    .wrap { width: 100%; max-width: 720px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
-    h1 { margin: 0 0 6px; font-size: 1.55rem; }
-    .sub { color: var(--muted); font-size: .92rem; margin-bottom: 18px; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
-    input { flex: 1; min-width: 200px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: .95rem; }
-    button { padding: 11px 18px; border-radius: 10px; border: none; background: var(--accent); color: #0f172a; font-weight: 700; cursor: pointer; }
-    button.sec { background: #334155; color: var(--text); }
-    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: .78rem; background: #0284c733; color: var(--accent); border: 1px solid #38bdf844; }
-    .res { margin-top: 16px; padding: 14px; border-radius: 10px; background: #0f172a; border: 1px solid var(--border); display: none; }
-    .short-link { color: var(--accent); font-weight: 700; font-size: 1.1rem; word-break: break-all; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; }
-    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-    .stat b { display: block; font-size: 1.4rem; color: var(--ok); margin-top: 4px; }
-    .err { color: #f87171; margin-top: 10px; font-size: .9rem; }
-    ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: .88rem; }
-  </style>
+  <meta name="color-scheme" content="light dark" />
+  <title>TinyUrl: URL kısaltıcı ve canlı tıklama analitiği</title>
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="wrap">
-    <div class="card">
-      <div class="row" style="justify-content:space-between;align-items:center;">
-        <h1>TinyUrl <span class="badge">.NET 11 + Redis + RabbitMQ</span></h1>
-        <span id="healthBadge" class="badge">Kontrol ediliyor...</span>
-      </div>
-      <p class="sub">Uzun bağlantıyı kısaltın, yeni sekmede tıklayın ve RabbitMQ → PostgreSQL asenkron tıklama sayacını canlı izleyin.</p>
-
-      <div class="row" style="margin-bottom:12px;">
-        <input id="email" type="email" value="architect@tinyurl.dev" placeholder="E-posta (analitik için)" />
-        <input id="password" type="password" value="StrongPassword123!" placeholder="Parola" />
-        <button class="sec" onclick="authUser()">Giriş / Kayıt</button>
-      </div>
-      <div id="authInfo" class="sub" style="margin-bottom:14px;">Misafir modundasınız (canlı tıklama sayacı için otomatik oturum açılır).</div>
-
-      <form class="row" onsubmit="shortenUrl(event)">
-        <input id="longUrl" type="url" required placeholder="https://ornek-site.com/cok-uzun-baglanti" />
-        <button type="submit">Kısalt</button>
-      </form>
-      <div id="errorBox" class="err"></div>
-
-      <div id="resultBox" class="res">
-        <div class="row" style="justify-content:space-between;align-items:center;">
-          <a id="shortLink" class="short-link" href="#" target="_blank" rel="noopener"></a>
-          <div class="row">
-            <button type="button" class="sec" onclick="copyLink()">Kopyala</button>
-            <button type="button" class="sec" onclick="refreshStats()">Yenile</button>
-          </div>
-        </div>
-        <div class="stats">
-          <div class="stat">Toplam Tıklama<b id="totalClicks">0</b></div>
-          <div class="stat">Son 24 Saat<b id="last24h">0</b></div>
-          <div class="stat">Son Tıklama<b id="lastClick" style="font-size:.92rem;color:#f8fafc;">-</b></div>
-        </div>
-        <ul id="breakdown"></ul>
-      </div>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">TinyUrl</span>
+  </div>
+  <div class="topbar-right">
+    <span id="healthPill" class="pill" data-state="checking" role="status">Kontrol ediliyor</span>
+    <div id="sessionBox" class="session" hidden>
+      <span id="sessionEmail" class="session-email"></span>
+      <button id="logoutBtn" type="button" class="btn btn-ghost">Çıkış yap</button>
     </div>
   </div>
-  <script>
-    let token = localStorage.getItem('tinyurl_token') || '';
-    let activeCode = '';
-    let pollTimer = null;
+</header>
 
-    async function checkHealth() {
-      try {
-        const r = await fetch('/health');
-        document.getElementById('healthBadge').textContent = r.ok ? 'Sistem Sağlıklı (200)' : 'Sorunlu';
-      } catch { document.getElementById('healthBadge').textContent = 'Bağlantı Yok'; }
-    }
+<main class="layout">
+  <section class="panel hero" aria-labelledby="heroTitle">
+    <h1 id="heroTitle">Uzun bağlantıyı kısalt, tıklamaları canlı izle</h1>
+    <p class="lead">Tıklamalar RabbitMQ üzerinden PostgreSQL'e yazılır. Yönlendirme bu yüzden yavaşlamaz.</p>
 
-    async function authUser() {
-      const email = document.getElementById('email').value.trim();
-      const password = document.getElementById('password').value;
-      let r = await fetch('/api/auth/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      if (!r.ok) {
-        r = await fetch('/api/auth/register', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
-      }
-      const data = await r.json();
-      if (r.ok && data.accessToken) {
-        token = data.accessToken;
-        localStorage.setItem('tinyurl_token', token);
-        document.getElementById('authInfo').textContent = `Oturum açık: ${email} (Canlı analitik aktif)`;
-      } else {
-        document.getElementById('errorBox').textContent = data.detail || 'Oturum açılamadı.';
-      }
-    }
+    <form id="shortenForm" class="shorten" novalidate>
+      <label class="sr-only" for="longUrl">Kısaltılacak bağlantı</label>
+      <input id="longUrl" name="longUrl" type="url" required autocomplete="off"
+             placeholder="https://ornek-site.com/cok-uzun-bir-baglanti" />
+      <button id="shortenBtn" type="submit" class="btn btn-primary">Kısalt</button>
+    </form>
+    <p id="formError" class="msg msg-error" role="alert" hidden></p>
 
-    async function shortenUrl(e) {
-      e.preventDefault();
-      document.getElementById('errorBox').textContent = '';
-      if (!token) await authUser();
+    <div id="resultBox" class="result" hidden>
+      <p class="result-label">Kısa bağlantın hazır</p>
+      <div class="result-row">
+        <a id="shortLink" class="short-link" href="#" target="_blank" rel="noopener noreferrer"></a>
+        <div class="result-actions">
+          <button id="copyBtn" type="button" class="btn">Kopyala</button>
+          <a id="openLink" class="btn btn-ghost" href="#" target="_blank" rel="noopener noreferrer">Yeni sekmede aç</a>
+        </div>
+      </div>
+      <p id="resultOriginal" class="result-original"></p>
+    </div>
+    <p id="copyStatus" class="sr-only" aria-live="polite"></p>
+  </section>
 
-      const originalUrl = document.getElementById('longUrl').value.trim();
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+  <section class="panel auth" aria-labelledby="authTitle">
+    <details id="authDetails">
+      <summary id="authTitle">Giriş yap veya kayıt ol</summary>
+      <p class="hint">Analitik ve link yönetimi için hesap gerekir. Hesabın yoksa aynı form kayıt oluşturur.</p>
+      <form id="authForm" class="auth-form" novalidate>
+        <label for="email">E-posta</label>
+        <input id="email" type="email" autocomplete="username" required />
+        <label for="password">Parola</label>
+        <input id="password" type="password" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary">Giriş yap / Kayıt ol</button>
+      </form>
+      <p id="authError" class="msg msg-error" role="alert" hidden></p>
+    </details>
+  </section>
 
-      const r = await fetch('/api/urls', { method: 'POST', headers, body: JSON.stringify({ originalUrl }) });
-      const data = await r.json();
-      if (!r.ok) {
-        document.getElementById('errorBox').textContent = data.detail || 'URL kısaltılamadı.';
-        return;
-      }
+  <section class="panel analytics" aria-labelledby="analyticsTitle">
+    <div class="section-head">
+      <h2 id="analyticsTitle">Canlı analitik</h2>
+      <span id="livePill" class="pill pill-live" data-state="idle">Beklemede</span>
+    </div>
 
-      activeCode = data.shortCode;
-      const fullShort = `${window.location.origin}/${activeCode}`;
-      const linkEl = document.getElementById('shortLink');
-      linkEl.href = fullShort;
-      linkEl.textContent = fullShort;
-      document.getElementById('resultBox').style.display = 'block';
+    <div id="analyticsEmpty" class="empty">
+      <p>Henüz seçili bir link yok. Yukarıdan bir bağlantı kısalt ya da sağdaki listeden bir link seç.</p>
+    </div>
+    <p id="analyticsNeedLogin" class="empty" hidden>Bu linkin tıklama istatistiklerini görmek için giriş yap.</p>
 
-      await refreshStats();
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(refreshStats, 3000);
-    }
+    <div id="analyticsBody" hidden>
+      <p class="analytics-code">Seçili link: <code id="activeCode"></code></p>
+      <dl class="metrics">
+        <div class="metric"><dt>Toplam tıklama</dt><dd id="totalClicks">0</dd></div>
+        <div class="metric"><dt>Son 24 saat</dt><dd id="last24h">0</dd></div>
+        <div class="metric"><dt>Son tıklama</dt><dd id="lastClick" class="metric-small">Henüz yok</dd></div>
+      </dl>
 
-    async function refreshStats() {
-      if (!activeCode || !token) return;
-      const r = await fetch(`/api/urls/${activeCode}/analytics`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!r.ok) return;
-      const s = await r.json();
-      document.getElementById('totalClicks').textContent = s.totalClicks;
-      document.getElementById('last24h').textContent = s.last24HoursClicks;
-      document.getElementById('lastClick').textContent = s.lastClickedAtUtc
-        ? new Date(s.lastClickedAtUtc).toLocaleTimeString('tr-TR') : '-';
+      <div class="breakdowns">
+        <div>
+          <h3>Kaynaklar</h3>
+          <ul id="refererList" class="bars"></ul>
+        </div>
+        <div>
+          <h3>Tarayıcılar ve istemciler</h3>
+          <ul id="agentList" class="bars"></ul>
+        </div>
+      </div>
+      <p class="hint">Veriler 4 saniyede bir yenilenir. Sekme arka plandayken durur.</p>
+    </div>
+  </section>
 
-      const refs = (s.topReferers || []).map(x => `${x.name} (${x.count})`).join(', ') || 'Yok';
-      const uas = (s.topUserAgents || []).map(x => `${x.name} (${x.count})`).join(', ') || 'Yok';
-      const breakdown = document.getElementById('breakdown');
-      breakdown.replaceChildren();
-      const appendBucketRow = (label, value) => {
-        const li = document.createElement('li');
-        const b = document.createElement('b');
-        b.textContent = label + ' ';
-        li.append(b, document.createTextNode(value));
-        breakdown.appendChild(li);
-      };
-      appendBucketRow('Kaynaklar (Referer):', refs);
-      appendBucketRow('İstemciler (User-Agent):', uas);
-    }
+  <aside class="panel links" aria-labelledby="linksTitle">
+    <div class="section-head">
+      <h2 id="linksTitle">Bu oturumdaki linkler</h2>
+      <button id="clearLinksBtn" type="button" class="btn btn-ghost" hidden>Listeyi temizle</button>
+    </div>
+    <ul id="linkList" class="link-list"></ul>
+    <p id="linksEmpty" class="empty">Kısalttığın linkler burada listelenir.</p>
+  </aside>
+</main>
 
-    async function copyLink() {
-      const text = document.getElementById('shortLink').textContent;
-      await navigator.clipboard.writeText(text);
-      alert('Kopyalandı: ' + text);
-    }
+<footer class="footer">
+  <p>.NET 11, PostgreSQL, Redis, RabbitMQ</p>
+</footer>
 
-    checkHealth();
-    if (token) document.getElementById('authInfo').textContent = 'Kayıtlı oturum hazır (Canlı analitik aktif)';
-  </script>
+<script src="/app.js" defer></script>
 </body>
 </html>
