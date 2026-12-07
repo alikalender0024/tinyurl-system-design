@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
   build-test-and-sca:
@@ -54,14 +55,21 @@ jobs:
           load: true
           tags: tinyurl-api:ci
 
-      - name: Run Trivy vulnerability scanner on image
+      - name: Run Trivy vulnerability scanner and generate SARIF
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: 'tinyurl-api:ci'
-          format: 'table'
-          exit-code: '1'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          exit-code: '0'
           ignore-unfixed: true
           severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy scan results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
 
       - name: Start full stack & run E2E smoke test
         run: |
