@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TinyUrl — .NET 11 URL Kısaltıcı & Canlı Analitik</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 36px 16px; }
+    .wrap { width: 100%; max-width: 720px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+    h1 { margin: 0 0 6px; font-size: 1.55rem; }
+    .sub { color: var(--muted); font-size: .92rem; margin-bottom: 18px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 200px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: .95rem; }
+    button { padding: 11px 18px; border-radius: 10px; border: none; background: var(--accent); color: #0f172a; font-weight: 700; cursor: pointer; }
+    button.sec { background: #334155; color: var(--text); }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: .78rem; background: #0284c733; color: var(--accent); border: 1px solid #38bdf844; }
+    .res { margin-top: 16px; padding: 14px; border-radius: 10px; background: #0f172a; border: 1px solid var(--border); display: none; }
+    .short-link { color: var(--accent); font-weight: 700; font-size: 1.1rem; word-break: break-all; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .stat b { display: block; font-size: 1.4rem; color: var(--ok); margin-top: 4px; }
+    .err { color: #f87171; margin-top: 10px; font-size: .9rem; }
+    ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: .88rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h1>TinyUrl <span class="badge">.NET 11 + Redis + RabbitMQ</span></h1>
+        <span id="healthBadge" class="badge">Kontrol ediliyor...</span>
+      </div>
+      <p class="sub">Uzun bağlantıyı kısaltın, yeni sekmede tıklayın ve RabbitMQ → PostgreSQL asenkron tıklama sayacını canlı izleyin.</p>
+
+      <div class="row" style="margin-bottom:12px;">
+        <input id="email" type="email" value="architect@tinyurl.dev" placeholder="E-posta (analitik için)" />
+        <input id="password" type="password" value="StrongPassword123!" placeholder="Parola" />
+        <button class="sec" onclick="authUser()">Giriş / Kayıt</button>
+      </div>
+      <div id="authInfo" class="sub" style="margin-bottom:14px;">Misafir modundasınız (canlı tıklama sayacı için otomatik oturum açılır).</div>
+
+      <form class="row" onsubmit="shortenUrl(event)">
+        <input id="longUrl" type="url" required placeholder="https://ornek-site.com/cok-uzun-baglanti" />
+        <button type="submit">Kısalt</button>
+      </form>
+      <div id="errorBox" class="err"></div>
+
+      <div id="resultBox" class="res">
+        <div class="row" style="justify-content:space-between;align-items:center;">
+          <a id="shortLink" class="short-link" href="#" target="_blank" rel="noopener"></a>
+          <div class="row">
+            <button type="button" class="sec" onclick="copyLink()">Kopyala</button>
+            <button type="button" class="sec" onclick="refreshStats()">Yenile</button>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat">Toplam Tıklama<b id="totalClicks">0</b></div>
+          <div class="stat">Son 24 Saat<b id="last24h">0</b></div>
+          <div class="stat">Son Tıklama<b id="lastClick" style="font-size:.92rem;color:#f8fafc;">-</b></div>
+        </div>
+        <ul id="breakdown"></ul>
+      </div>
+    </div>
+  </div>
+  <script>
+    let token = localStorage.getItem('tinyurl_token') || '';
+    let activeCode = '';
+    let pollTimer = null;
+
+    async function checkHealth() {
+      try {
+        const r = await fetch('/health');
+        document.getElementById('healthBadge').textContent = r.ok ? 'Sistem Sağlıklı (200)' : 'Sorunlu';
+      } catch { document.getElementById('healthBadge').textContent = 'Bağlantı Yok'; }
+    }
+
+    async function authUser() {
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      let r = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      if (!r.ok) {
+        r = await fetch('/api/auth/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+      }
+      const data = await r.json();
+      if (r.ok && data.accessToken) {
+        token = data.accessToken;
+        localStorage.setItem('tinyurl_token', token);
+        document.getElementById('authInfo').textContent = `Oturum açık: ${email} (Canlı analitik aktif)`;
+      } else {
+        document.getElementById('errorBox').textContent = data.detail || 'Oturum açılamadı.';
+      }
+    }
+
+    async function shortenUrl(e) {
+      e.preventDefault();
+      document.getElementById('errorBox').textContent = '';
+      if (!token) await authUser();
+
+      const originalUrl = document.getElementById('longUrl').value.trim();
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const r = await fetch('/api/urls', { method: 'POST', headers, body: JSON.stringify({ originalUrl }) });
+      const data = await r.json();
+      if (!r.ok) {
+        document.getElementById('errorBox').textContent = data.detail || 'URL kısaltılamadı.';
+        return;
+      }
+
+      activeCode = data.shortCode;
+      const fullShort = `${window.location.origin}/${activeCode}`;
+      const linkEl = document.getElementById('shortLink');
+      linkEl.href = fullShort;
+      linkEl.textContent = fullShort;
+      document.getElementById('resultBox').style.display = 'block';
+
+      await refreshStats();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(refreshStats, 3000);
+    }
+
+    async function refreshStats() {
+      if (!activeCode || !token) return;
+      const r = await fetch(`/api/urls/${activeCode}/analytics`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!r.ok) return;
+      const s = await r.json();
+      document.getElementById('totalClicks').textContent = s.totalClicks;
+      document.getElementById('last24h').textContent = s.last24HoursClicks;
+      document.getElementById('lastClick').textContent = s.lastClickedAtUtc
+        ? new Date(s.lastClickedAtUtc).toLocaleTimeString('tr-TR') : '-';
+
+      const refs = (s.topReferers || []).map(x => `${x.name} (${x.count})`).join(', ') || 'Yok';
+      const uas = (s.topUserAgents || []).map(x => `${x.name} (${x.count})`).join(', ') || 'Yok';
+      document.getElementById('breakdown').innerHTML =
+        `<li><b>Kaynaklar (Referer):</b> ${refs}</li><li><b>İstemciler (User-Agent):</b> ${uas}</li>`;
+    }
+
+    async function copyLink() {
+      const text = document.getElementById('shortLink').textContent;
+      await navigator.clipboard.writeText(text);
+      alert('Kopyalandı: ' + text);
+    }
+
+    checkHealth();
+    if (token) document.getElementById('authInfo').textContent = 'Kayıtlı oturum hazır (Canlı analitik aktif)';
+  </script>
+</body>
+</html>

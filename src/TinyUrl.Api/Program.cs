@@ -73,7 +73,10 @@ try
     app.UseAuthorization();
 
     app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestampUtc = DateTime.UtcNow }));
-    app.MapControllers();
+    app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapControllers();
 
     app.Run();
 }
