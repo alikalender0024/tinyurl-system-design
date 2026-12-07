@@ -57,6 +57,7 @@ try
     });
 
     var app = builder.Build();
+    
 
     await using (var scope = app.Services.CreateAsyncScope())
     {
@@ -68,15 +69,18 @@ try
     app.UseMiddleware<GlobalExceptionMiddleware>();
     app.UseSerilogRequestLogging();
 
+    // Statik dosyalar routing'den ÖNCE çalışmalı; yoksa /app.js gibi yollar
+    // /{code} redirect endpoint'ine eşlenir ve dosya sunulmaz.
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+
+    app.UseRouting();
     app.UseAuthentication();
     app.UseRateLimiter();
     app.UseAuthorization();
 
     app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestampUtc = DateTime.UtcNow }));
-    app.UseDefaultFiles();
-app.UseStaticFiles();
-
-app.MapControllers();
+    app.MapControllers();
 
     app.Run();
 }
