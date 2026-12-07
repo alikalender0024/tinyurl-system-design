@@ -10,18 +10,15 @@ public sealed class ShortenUrlRequestValidator : AbstractValidator<ShortenUrlReq
     {
         RuleFor(x => x.OriginalUrl)
             .NotEmpty().WithMessage("Orijinal URL alanı boş bırakılamaz.")
-            .MaximumLength(ShortUrl.MaxUrlLength)
-            .WithMessage($"URL uzunluğu en fazla {ShortUrl.MaxUrlLength} karakter olabilir.")
             .Must(BeValidHttpOrHttpsUrl)
-            .WithMessage("Yalnızca geçerli HTTP veya HTTPS protokolüne sahip adresler kabul edilir.");
+            .WithMessage("Yalnızca geçerli HTTP veya HTTPS protokolüne sahip adresler kabul edilir.")
+            .Must(FitWithinNormalizedMaxLength)
+            .WithMessage($"URL uzunluğu en fazla {ShortUrl.MaxUrlLength} karakter olabilir.");
     }
 
     private static bool BeValidHttpOrHttpsUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-            return false;
+        => ShortUrl.TryNormalizeHttpUrl(url, out _);
 
-        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
-               && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-    }
+    private static bool FitWithinNormalizedMaxLength(string? url)
+        => !ShortUrl.TryNormalizeHttpUrl(url, out string normalized) || normalized.Length <= ShortUrl.MaxUrlLength;
 }

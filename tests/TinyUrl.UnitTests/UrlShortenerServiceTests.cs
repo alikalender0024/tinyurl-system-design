@@ -49,7 +49,7 @@ public sealed class UrlShortenerServiceTests
 
         var resolvedUrl = await service.ResolveOriginalUrlAsync(created.ShortCode);
 
-        Assert.Equal("https://dotnet.microsoft.com", resolvedUrl);
+        Assert.Equal("https://dotnet.microsoft.com/", resolvedUrl);
         Assert.Equal(1, fakeRepo.GetByIdCallCount);
     }
 
