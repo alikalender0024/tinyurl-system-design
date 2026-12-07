@@ -4,6 +4,7 @@ using TinyUrl.Api.Extensions;
 using TinyUrl.Application.Abstractions;
 using TinyUrl.Application.Abstractions.Messaging;
 using TinyUrl.Application.DTOs;
+using TinyUrl.Domain.Entities;
 
 namespace TinyUrl.Api.Controllers;
 
@@ -11,11 +12,13 @@ namespace TinyUrl.Api.Controllers;
 [EnableRateLimiting(RateLimitingExtensions.RedirectPolicy)]
 public sealed class RedirectController(
     IUrlShortenerService urlShortenerService,
-    IClickEventPublisher clickEventPublisher) : ControllerBase
+    IClickEventPublisher clickEventPublisher,
+    ILogger<RedirectController> logger) : ControllerBase
 {
     [HttpGet("/{shortCode:minlength(1):maxlength(11)}")]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> RedirectToOriginal(
         [FromRoute] string shortCode,
@@ -25,6 +28,18 @@ public sealed class RedirectController(
 
         if (originalUrl is null)
             return NotFound();
+
+        if (!ShortUrl.IsValidAsciiRedirectTarget(originalUrl))
+        {
+            logger.LogWarning(
+                "Yönlendirme hedefi geçerli ASCII HTTP/HTTPS URI değil (bozuk kayıt). ShortCode: {ShortCode}",
+                shortCode);
+
+            return Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Geçersiz Yönlendirme Hedefi",
+                detail: "Bu kısa bağlantının hedef adresi geçerli bir yönlendirme URI'si değil.");
+        }
 
         var clickEvent = new ClickEventMessage(
             ShortCode: shortCode,

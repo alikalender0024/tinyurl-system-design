@@ -1,3 +1,4 @@
+using System.Globalization;
 using TinyUrl.Domain.Exceptions;
 using TinyUrl.Domain.Primitives;
 
@@ -33,8 +34,8 @@ public sealed class ShortUrl
 
     public static ShortUrl Create(string originalUrl, Guid? userId = null)
     {
-        string trimmedUrl = ValidateInput(originalUrl, userId);
-        return new ShortUrl(trimmedUrl, userId, DateTime.UtcNow);
+        string normalizedUrl = ValidateAndNormalize(originalUrl, userId);
+        return new ShortUrl(normalizedUrl, userId, DateTime.UtcNow);
     }
 
     public static ShortUrl CreateWithId(long id, string originalUrl, Guid? userId = null)
@@ -42,11 +43,71 @@ public sealed class ShortUrl
         if (id <= 0)
             throw new DomainException("Kısa kod üretilmeden önce geçerli bir veritabanı ID'si atanmalıdır.");
 
-        string trimmedUrl = ValidateInput(originalUrl, userId);
-        return new ShortUrl(id, trimmedUrl, Base62Encoder.Encode(id), userId, DateTime.UtcNow);
+        string normalizedUrl = ValidateAndNormalize(originalUrl, userId);
+        return new ShortUrl(id, normalizedUrl, Base62Encoder.Encode(id), userId, DateTime.UtcNow);
     }
 
-    private static string ValidateInput(string originalUrl, Guid? userId)
+    public static bool TryNormalizeHttpUrl(string? rawUrl, out string normalizedUrl)
+    {
+        normalizedUrl = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return false;
+
+        string trimmed = rawUrl.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        string asciiHost;
+        try
+        {
+            asciiHost = new IdnMapping().GetAscii(uri.IdnHost);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(asciiHost))
+            return false;
+
+        string candidate;
+        try
+        {
+            var builder = new UriBuilder(uri) { Host = asciiHost };
+            candidate = builder.Uri.AbsoluteUri;
+        }
+        catch (UriFormatException)
+        {
+            return false;
+        }
+
+        if (!IsValidAsciiRedirectTarget(candidate))
+            return false;
+
+        normalizedUrl = candidate;
+        return true;
+    }
+
+    public static bool IsValidAsciiRedirectTarget(string? url)
+    {
+        if (string.IsNullOrEmpty(url))
+            return false;
+
+        foreach (char c in url)
+        {
+            // HTTP Location başlığında yalnızca yazdırılabilir ASCII karakterlere izin ver
+            if (c < 0x21 || c > 0x7E)
+                return false;
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    private static string ValidateAndNormalize(string originalUrl, Guid? userId)
     {
         if (string.IsNullOrWhiteSpace(originalUrl))
             throw new DomainException("Orijinal URL boş olamaz.");
@@ -54,18 +115,13 @@ public sealed class ShortUrl
         if (userId.HasValue && userId.Value == Guid.Empty)
             throw new DomainException("Geçersiz kullanıcı kimliği.");
 
-        var trimmedUrl = originalUrl.Trim();
+        if (!TryNormalizeHttpUrl(originalUrl, out string normalizedUrl))
+            throw new DomainException("Yalnızca geçerli HTTP veya HTTPS adresleri kısaltılabilir.");
 
-        if (trimmedUrl.Length > MaxUrlLength)
+        if (normalizedUrl.Length > MaxUrlLength)
             throw new DomainException($"URL uzunluğu en fazla {MaxUrlLength} karakter olabilir.");
 
-        if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            throw new DomainException("Yalnızca geçerli HTTP veya HTTPS adresleri kısaltılabilir.");
-        }
-
-        return trimmedUrl;
+        return normalizedUrl;
     }
 
     public void AssignShortCode()
